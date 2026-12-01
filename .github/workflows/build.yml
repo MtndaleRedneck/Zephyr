@@ -351,7 +351,7 @@ jobs:
           # Full output is read into a variable (no head/grep -m1 on a pipe), so pipefail cannot report a SIGPIPE on a good APK.
           badging=$("$BT/aapt2" dump badging /tmp/pub/Zephyr-Android-1.9.0.apk)
           badge1=$(sed -n 1p <<<"$badging")
-          grep -q "package: name='com.zephyr.remote' versionCode='30' versionName='1.9.0'" <<<"$badge1" || { echo "ASSERT FAIL: unexpected package/version: $badge1"; exit 1; }
+          grep -q "package: name='com.zephyr.remote' versionCode='32' versionName='1.9.0'" <<<"$badge1" || { echo "ASSERT FAIL: unexpected package/version: $badge1"; exit 1; }
           certs=$("$BT/apksigner" verify --print-certs /tmp/pub/Zephyr-Android-1.9.0.apk)
           signer=$(awk '/certificate SHA-256 digest/{print $NF; exit}' <<<"$certs")
           [ "$signer" = "$(sed -n 1p /tmp/signers.txt)" ] || { echo "ASSERT FAIL: signer differs from the verified one"; exit 1; }

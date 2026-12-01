@@ -598,7 +598,7 @@ try {
         $vlcrcText = Get-Content $vlcrc -Raw
         Assert ($vlcrcText -match ("http-password=" + [regex]::Escape($pendingPw))) "vlcrc has the pending password"
         Assert ($vlcrcText -match 'extraintf=http') "vlcrc enables the web interface"
-        Assert ($vlcrcText -match 'http-host=0.0.0.0') "vlcrc listens on the LAN"
+        Assert ($vlcrcText -match 'http-host=127\.0\.0\.1') "vlcrc listens on loopback only"
         Start-Sleep -Seconds 1
         $cfgText = Read-ConfigJson $cfg
         # Two valid post-landing states (a quiet verify pass clears the target on a ~15 s timer): landed with the target still set, or

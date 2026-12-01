@@ -9,7 +9,7 @@
 set -uo pipefail
 PKG=com.zephyr.remote.debug
 TESTPKG=com.zephyr.remote.debug.test
-RUNNER=androidx.test.runner.AndroidJUnitRunner
+RUNNER=com.bingemote.ZephyrTestRunner
 
 adb install -r android/build/outputs/apk/debug/app-debug.apk
 adb install -r android/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
