@@ -15,8 +15,9 @@ import java.net.URL
 class StubVlcTransportListener : RunListener() {
     override fun testRunStarted(description: Description?) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val store by lazy { Store(ctx) }
         Vlc.transport = { page, query, connectMs, readMs ->
+            // A fresh Store per request: tests wipe and re-create the encrypted prefs (new keyset), so a Store kept from an earlier test would read nothing.
+            val store = Store(ctx)
             // Same source the product reads (one locked read of the stored pairing, falling back to the plain saved fields).
             val snap = runCatching { store.helperVlcSnapshot() }.getOrNull()
             val host = snap?.endpoint?.host ?: store.host
