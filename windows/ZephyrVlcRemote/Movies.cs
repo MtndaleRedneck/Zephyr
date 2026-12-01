@@ -170,10 +170,9 @@ internal static class Movies
         return JsonSerializer.Serialize(new { ok = true });
     }
 
-    /// <summary>VLC's web interface listens on every address, so a phone that reaches the PC
-    /// over a different address (VPN off/on, IPv6, a second adapter) still finds it. Guarded by
-    /// the interface password and the Private-networks-only firewall rule for vlc.exe.</summary>
-    private static string BindAddress(IPAddress addr) => "0.0.0.0";
+    /// <summary>VLC's web interface listens on this PC only. The phone controls VLC through the helper's
+    /// pinned TLS relay, so VLC's own plain-HTTP port is never reachable from the network.</summary>
+    private static string BindAddress(IPAddress addr) => "127.0.0.1";
 
     /// <summary>Where is vlc.exe: Windows App Paths first, then the two usual install folders.</summary>
     internal static string? FindVlc()

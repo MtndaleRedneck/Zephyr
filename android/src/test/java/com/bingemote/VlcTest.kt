@@ -16,15 +16,15 @@ class VlcTest {
 
     @Test
     fun network_subtitles_use_verified_input_slave_route() {
-        val server = okhttp3.mockwebserver.MockWebServer()
-        server.start()
+        val saved = Vlc.transport
+        var seen = ""
+        Vlc.transport = { _, query, _, _ -> seen = query; "{}" }
         try {
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("{}"))
-            Vlc.playUri(server.hostName, server.port, "pw", "http://phone/movie.mp4", listOf("http://phone/clip.srt"))
-            val request = server.takeRequest()
-            assertEquals("in_play", request.requestUrl!!.queryParameter("command"))
-            assertEquals(":input-slave=http://phone/clip.srt", request.requestUrl!!.queryParameter("option"))
-        } finally { server.shutdown() }
+            Vlc.playUri("h", 1, "pw", "http://phone/movie.mp4", listOf("http://phone/clip.srt"))
+            val params = seen.split("&").associate { it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("="), "UTF-8") }
+            assertEquals("in_play", params["command"])
+            assertEquals(":input-slave=http://phone/clip.srt", params["option"])
+        } finally { Vlc.transport = saved }
     }
 
     @Test

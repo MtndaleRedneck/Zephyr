@@ -40,7 +40,7 @@ class ZephyrWireTest {
     @After fun clearPairing() { if (port > 0) com.bingemote.ZephyrTestSeed.clear(com.bingemote.Store(InstrumentationRegistry.getInstrumentation().targetContext)) }
 
     @Test fun pairBrowsePlayInputStatusOverTheRealWire() {
-        // Pairing handshake: 6-digit code -> token (real PairingGate on the host).
+        // Pairing handshake: 4-digit code -> token (real PairingGate on the host).
         val proof = ZephyrClient.pair(host, port, pairCode)
         assertTrue("empty token", proof.token.isNotEmpty())
         // Later calls carry the whole captured tuple: the pairing is saved through the real protocol first, then read back.

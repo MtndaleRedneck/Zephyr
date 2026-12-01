@@ -14,6 +14,7 @@
     <ProjectReference Include="..\SecureLan\SecureLan.csproj" />
     <Compile Include="..\ZephyrPlayer\PlaybackServer.cs" Link="PlaybackServer.cs" />
     <Compile Include="..\ZephyrPlayer\PlaybackSourcePolicy.cs" Link="PlaybackSourcePolicy.cs" />
+    <Compile Include="..\ZephyrPlayer\PhonePins.cs" Link="PhonePins.cs" />
     <Compile Include="..\ZephyrPlayer\Library.cs" Link="Library.cs" />
     <Compile Include="..\ZephyrPlayer\PairingGate.cs" Link="PairingGate.cs" />
     <Compile Include="..\ZephyrPlayer\PlayerSettings.cs" Link="PlayerSettings.cs" />

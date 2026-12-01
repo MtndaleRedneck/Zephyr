@@ -15,6 +15,7 @@ namespace ZephyrPlayer.Tests;
 // These use real libVLC and run only in CI; nothing here has been compiled or run yet.
 public class PortedRealVlcTests
 {
+    static PortedRealVlcTests() { PhonePins.TestPlainHttp = true; }
     private static string ClipUrl => new Uri(Path.Combine(AppContext.BaseDirectory, "fixtures", "clip.mp4")).AbsoluteUri;
 
     private static void Pump(int ms)
