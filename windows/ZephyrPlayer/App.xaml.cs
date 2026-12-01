@@ -367,6 +367,7 @@ namespace ZephyrPlayer
             // ZEPHYR_CI_CAPTURE.
 #if CI_CAPTURE_HOOK
             var ciCapture = Environment.GetEnvironmentVariable("ZEPHYR_CI_CAPTURE") != null;
+            if (ciCapture) PhonePins.TestPlainHttp = true; // capture build only: the CI range server is plain local HTTP
             foreach (var arg in ciCapture ? e.Args : Array.Empty<string>())
             {
                 if (arg == "--open-settings")

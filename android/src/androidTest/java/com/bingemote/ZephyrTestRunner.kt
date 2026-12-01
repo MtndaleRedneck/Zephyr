@@ -1,0 +1,39 @@
+package com.bingemote
+
+import android.os.Bundle
+import androidx.test.runner.AndroidJUnitRunner
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Emulator tests talk to local stub VLCs, not to a real PC helper. In the product every VLC request goes through the
+ * helper relay (pinned TLS); here the one transport seam is pointed at the stub named by the Store the test seeded
+ * (host, vlcPort, vlcPassword), exactly like the pre-relay client did. Tests that need the relay path or a different
+ * transport replace Vlc.transport themselves and restore it. Test source only: nothing here ships.
+ */
+class ZephyrTestRunner : AndroidJUnitRunner() {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        val ctx = targetContext
+        val store by lazy { Store(ctx) }
+        Vlc.transport = { page, query, connectMs, readMs ->
+            val url = "http://${store.host}:${store.vlcPort}/requests/$page" + (if (query.isEmpty()) "" else "?$query")
+            val c = URL(url).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = connectMs; c.readTimeout = readMs
+                val creds = android.util.Base64.encodeToString(":${store.vlcPassword}".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+                c.setRequestProperty("Authorization", "Basic $creds")
+                try { c.connect() } catch (e: java.net.SocketTimeoutException) { throw Vlc.ConnectTimeout("VLC did not answer in time.") }
+                when (c.responseCode) {
+                    200 -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                    401 -> throw Vlc.BadAuth("VLC rejected the password.")
+                    else -> throw Vlc.VlcError("VLC answered with error ${c.responseCode}.")
+                }
+            } catch (e: Vlc.BadAuth) { throw e }
+            catch (e: Vlc.VlcError) { throw e }
+            catch (e: Vlc.ConnectTimeout) { throw e }
+            catch (e: Exception) { throw Vlc.Unreachable(e.message ?: "Could not reach VLC.") }
+            finally { try { c.inputStream.use { it.readBytes() } } catch (_: Exception) { try { c.errorStream?.use { it.readBytes() } } catch (_: Exception) {} } }
+        }
+    }
+}
