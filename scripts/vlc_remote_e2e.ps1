@@ -42,7 +42,7 @@ function Safe-Body($body) {
 function Show-Log([string]$path, [int]$tail) {
     if (-not (Test-Path $path)) { return }
     $lines = @(if ($tail -gt 0) { Get-Content $path -Tail $tail } else { Get-Content $path })
-    $cats = [ordered]@{ 'started' = 'Started\.'; 'wrong-code' = 'Wrong pairing code entered'; 'locked' = 'Pairing locked'; 'code-created' = 'Pairing code created for'; 'firewall-preflight' = 'needs its own firewall setup first' }
+    $cats = [ordered]@{ 'started' = 'Started\.'; 'wrong-code' = 'Wrong pairing code entered'; 'locked' = 'Pairing locked'; 'code-created' = 'Pairing code created for'; 'firewall-preflight' = 'needs its own firewall setup first'; 'listener-not-started' = 'secure listener not started'; 'listener-stopped' = 'secure listener stopped'; 'could-not-listen' = 'Could not start listening'; 'handshake-timeout' = 'handshake timeout'; 'connect-timeout' = 'connect timeout'; 'handshake-failed' = 'handshake failed'; 'different-key' = 'presented a different key'; 'marker-unusable' = 'identity marker not usable' }
     $out = foreach ($k in $cats.Keys) { "$k=$(@($lines | Where-Object { $_ -match $cats[$k] }).Count)" }
     Write-Host "helper.log: $($lines.Count) lines read; known-message counts: $($out -join ', '); line text withheld from the public log"
 }
