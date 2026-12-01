@@ -16,7 +16,7 @@ android {
         targetSdk = 34
         versionCode = 32
         versionName = "1.9.0"
-        testInstrumentationRunner = "com.bingemote.ZephyrTestRunner"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Release signing key is private and never committed. CI passes it in through environment
