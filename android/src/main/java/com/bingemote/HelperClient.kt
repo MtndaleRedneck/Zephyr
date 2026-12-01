@@ -159,19 +159,21 @@ object HelperClient {
     }
 
     /** Lifts a key-change latch when the stored address answers a handshake-only probe with the stored key again.
-     *  Sends no application bytes. A PC whose key really changed never matches, so it stays latched until re-pair. */
+     *  Sends no application bytes. A PC whose key really changed never matches, so it stays latched until re-pair.
+     *  Limit: the probe cannot tell a real PC from something relaying raw TCP to it. An in-path relay could pass this one probe and lift the alarm; every
+     *  real connection is still pinned and fails closed, so no data moves, and a later mismatch latches again. */
     fun healKeyChange(expectedPcId: String): Boolean {
         val c = pairingSource() ?: return false
         if (c.pcId != expectedPcId) return false   // the pairing changed under the caller: never touch another PC's latch
         if (!KeyChangeState.isChanged(c.pcId)) return false
         val now = System.currentTimeMillis()
-        val lastProbe = lastHealProbeAt[c.pcId]
-        if (lastProbe != null && now - lastProbe < minHealProbeIntervalMs) return false
-        lastHealProbeAt[c.pcId] = now
+        var allowed = false
+        lastHealProbeAt.compute(c.pcId) { _, last -> if (last != null && now - last < minHealProbeIntervalMs) last else { allowed = true; now } }
+        if (!allowed) return false
+        val genBefore = KeyChangeState.generation(c.pcId)   // a mismatch recorded after this point must survive the probe
         if (SecureHttp.probe(c.policy(), c.pcId, c.host, c.port, 1500) != SecureHttp.ProbeResult.MATCH) return false
         if (pairingSource()?.pcId != expectedPcId) return false   // re-check after the probe, right before clearing
-        KeyChangeState.clear(c.pcId)
-        return true
+        return KeyChangeState.clearIfUnchanged(c.pcId, genBefore)
     }
 
     /** One answer from the PC's VLC relay: VLC's JSON text, or a typed failure. The VLC password never leaves the PC. */
