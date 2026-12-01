@@ -5,6 +5,7 @@ import okhttp3.mockwebserver.MockWebServer
 import com.bingemote.TlsFixture
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -35,6 +36,17 @@ class ZephyrClientTest {
         server.enqueue(MockResponse().setBody("{}").setHeadersDelay(7, java.util.concurrent.TimeUnit.SECONDS))
         ZephyrClient.play(fx.target("t"), "http://127.0.0.1:8080/s/t/1", emptyList())
         assertEquals("/play", server.takeRequest().path)
+    }
+
+    @Test fun `https play carries the phone stream pin and http play does not`() {
+        StreamTls.override = StreamTls.Material(emptyArray(), ByteArray(91) { it.toByte() })
+        try {
+            enqueue(); ZephyrClient.play(fx.target("t"), "https://10.0.0.5:41000/s/t/1", listOf("https://10.0.0.5:41000/s/t/1/sub/0"))
+            val body = org.json.JSONObject(server.takeRequest().body.readUtf8())
+            assertEquals(com.bingemote.PinPolicy.hashSpki(ByteArray(91) { it.toByte() }).joinToString("") { "%02x".format(it) }, body.getString("pin"))
+            enqueue(); ZephyrClient.play(fx.target("t"), "u", emptyList())
+            assertFalse(org.json.JSONObject(server.takeRequest().body.readUtf8()).has("pin"))
+        } finally { StreamTls.override = null }
     }
 
     @Test fun `pair trades code for token`() {

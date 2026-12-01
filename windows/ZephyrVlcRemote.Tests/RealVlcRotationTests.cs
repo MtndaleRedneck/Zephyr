@@ -63,7 +63,7 @@ public class RealVlcRotationTests : IDisposable
     private void WriteHealthyVlcrc(string password)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(VlcrcPath)!);
-        File.WriteAllLines(VlcrcPath, new[] { "extraintf=http", "http-host=0.0.0.0", "http-password=" + password });
+        File.WriteAllLines(VlcrcPath, new[] { "extraintf=http", "http-host=127.0.0.1", "http-password=" + password });
     }
 
     private static string RequireFixture()

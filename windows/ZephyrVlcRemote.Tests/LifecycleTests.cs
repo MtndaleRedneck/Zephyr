@@ -145,10 +145,10 @@ public class LifecycleTests
     [Fact]
     public void ExpectedSpecsHaveNoDomainNoAnyRemote()
     {
-        var specs = FirewallSetup.ExpectedSpecs("C:\\a.exe", "C:\\vlc.exe");
-        Assert.Equal(5, specs.Length);
+        var specs = FirewallSetup.ExpectedSpecs("C:\\a.exe");
+        Assert.Equal(4, specs.Length);
         Assert.All(specs, s => { Assert.NotEqual("Any", s.Remote); Assert.DoesNotContain("Domain", s.Profile); });
-        Assert.Single(specs, s => s.Program == "C:\\vlc.exe" && s.Profile == "Private");
+        Assert.DoesNotContain(specs, s => s.Program.Contains("vlc"));
         Assert.Equal(specs.Length, specs.Select(s => s.Display).Distinct().Count());
     }
 }

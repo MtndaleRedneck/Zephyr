@@ -403,7 +403,9 @@ class RemoteState(
         // The helper's answer counts even when VLC's does not: the volume reading used to
         // be thrown away on the VLC-failure path, leaving the row stuck at its last value.
         if (volDeferred != null) {
-            keyChanged = KeyChangeState.isChanged(HelperClient.pairingSource()?.pcId)   // recomputed from shared state, never cleared by a good poll
+            // A latch set by a passing LAN impostor heals when a handshake-only probe sees the stored key again.
+            if (KeyChangeState.isChanged(HelperClient.pairingSource()?.pcId)) withContext(Dispatchers.IO) { runCatching { HelperClient.healKeyChange(HelperClient.pairingSource()?.pcId ?: "") } }
+            keyChanged = KeyChangeState.isChanged(HelperClient.pairingSource()?.pcId)   // recomputed from shared state; only a proven stored key lifts it
             val vm = try { volDeferred.await() } catch (e: HelperClient.BadToken) { if (samePollPc(pollSnap)) unpaired = true; null } catch (e: HelperClient.KeyChanged) { if (samePollPc(pollSnap)) keyChanged = true; null }
             // Every helper outcome below describes the PC this poll targeted; if the pairing changed meanwhile none of it is published.
             if (!samePollPc(pollSnap)) return

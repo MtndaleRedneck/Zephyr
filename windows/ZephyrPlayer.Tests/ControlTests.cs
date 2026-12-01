@@ -78,7 +78,7 @@ namespace ZephyrPlayer.Tests
             using (server)
             {
                 var c = Client(GoodToken);
-                Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/control/play", Json("{\"url\":\"http://127.0.0.1:8080/s/tok/1\",\"position\":42,\"subtitles\":[\"http://127.0.0.1:8080/s/tok/1/sub/0\"]}"))).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/control/play", Json("{\"url\":\"https://127.0.0.1:8080/s/tok/1\",\"pin\":\"abababababababababababababababababababababababababababababababab\",\"position\":42,\"subtitles\":[\"https://127.0.0.1:8080/s/tok/1/sub/0\"]}"))).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/control/pause", Json("{}"))).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/control/resume", Json("{}"))).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/control/seek", Json("{\"position\":90}"))).StatusCode);
@@ -87,7 +87,7 @@ namespace ZephyrPlayer.Tests
                 Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/control/captions", Json("{\"track\":2}"))).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/control/fullscreen", Json("{\"on\":true}"))).StatusCode);
                 Assert.Equal(new[] {
-                    "play http://127.0.0.1:8080/s/tok/1 42 [http://127.0.0.1:8080/s/tok/1/sub/0]", "pause", "resume", "seek 90",
+                    "play https://127.0.0.1:8080/s/tok/1 42 [https://127.0.0.1:8080/s/tok/1/sub/0]", "pause", "resume", "seek 90",
                     "volume 55", "mute True", "spu 2", "fullscreen True" }, rec.Events);
             }
         }
@@ -223,6 +223,7 @@ namespace ZephyrPlayer.Tests
         [Fact]
         public void Subtitle_Slave_Over_Http_Attaches()
         {
+            PhonePins.TestPlainHttp = true;
             var dir = AppContext.BaseDirectory;
             var mp4 = File.ReadAllBytes(Path.Combine(dir, "fixtures", "clip.mp4"));
             var srt = File.ReadAllBytes(Path.Combine(dir, "fixtures", "clip.srt"));

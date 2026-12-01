@@ -89,7 +89,7 @@ public class VlcRotationTests : IDisposable
     public void ExitRewriteRepair_ReArmsASpentGrant()
     {
         // vlcrc healthy on OLD; the kept phone already spent its one-shot grant on OLD.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         Program.AddPhoneAndPersist("tok-b", "Phone B");
         var kept = Phone("tok-a");
@@ -101,7 +101,7 @@ public class VlcRotationTests : IDisposable
         kept.AdoptSpent = true;                  // it fetched NEW and spent the grant
         // An old-password VLC exits and rewrites vlcrc back to OLD; the repair pass must put NEW
         // back AND re-arm again (the clobber is a new divergence edge).
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         VlcRotation.PassOnce();
         Assert.True(VlcSetup.ReadHealthy().HealthyFor("new-password-22"));
         Assert.False(kept.AdoptSpent);
@@ -119,7 +119,7 @@ public class VlcRotationTests : IDisposable
         // re-opens (pending) until the repair lands, so no window or dialog says "changed" while
         // the disk holds OLD. Grants and the marker must NOT move on the observation: the re-arm
         // belongs to the re-landing.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         var kept = Phone("tok-a");
         var (ok, gen) = Program.RemovePhonesAndRotatePersist(all => Array.Empty<Program.PairedPhone>(), "new-password-22");
@@ -128,7 +128,7 @@ public class VlcRotationTests : IDisposable
         Assert.True(VlcRotation.Landed);
         Assert.True(VlcRotation.RotationOutcomeComplete(gen));
         kept.AdoptSpent = true;                              // the kept phone fetched NEW and spent the grant
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1"); // the clobber
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1"); // the clobber
         VlcSetup.VlcRunningOverride = () => true;            // the old VLC stays open: no write allowed
         VlcRotation.PassOnce();
         Assert.False(VlcRotation.Landed);                    // re-opened: the disk no longer matches the target
@@ -155,7 +155,7 @@ public class VlcRotationTests : IDisposable
         // seam fires exactly there) is SEEN and repaired, never cleared over. With the reverse
         // order this fixture's rewrite lands after the read and the target would be cleared over
         // an old-password disk: the permanent lost-repair class.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         var (ok, _) = Program.RemovePhonesAndRotatePersist(all => Array.Empty<Program.PairedPhone>(), "new-password-10");
         Assert.True(ok);
@@ -164,7 +164,7 @@ public class VlcRotationTests : IDisposable
         VlcRotation.BeforeVerifyReadForTests = () =>             // one-shot: fires once, then disarms
         {
             VlcRotation.BeforeVerifyReadForTests = null;
-            WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+            WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         };
         VlcRotation.PassOnce();                                  // quiet check passed; rewrite lands before the read
         Assert.True(VlcRotation.Landed);                         // re-opened and re-landed, NEVER cleared
@@ -180,7 +180,7 @@ public class VlcRotationTests : IDisposable
         // vlcrc healthy (old VLC still open), blocks on the LaunchWriteMutex (held by the test),
         // and the old VLC's exit rewrite lands BEFORE the pass resumes. The pass must decide from
         // a fresh in-mutex read: re-open + repair, NEVER clear the target over an old-password disk.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         var (ok, _) = Program.RemovePhonesAndRotatePersist(all => Array.Empty<Program.PairedPhone>(), "new-password-9");
         Assert.True(ok);
@@ -195,7 +195,7 @@ public class VlcRotationTests : IDisposable
             passThread.Start();
             Assert.True(atMutex.Wait(TimeSpan.FromSeconds(10)), "the pass never reached the mutex");
             // Its obs read (healthy) already happened. The exit rewrite lands now, in the window:
-            WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+            WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         }
         Assert.True(passThread.Join(TimeSpan.FromSeconds(10)), "the pass never finished");
         Assert.True(VlcRotation.AwaitQuiescenceForTests(TimeSpan.FromSeconds(5)));
@@ -215,7 +215,7 @@ public class VlcRotationTests : IDisposable
         // (re-entrant on this thread, which is exactly what proves staging is mutex-ordered now);
         // the released pass must refuse its stale snapshot and write NOTHING - vlcrc keeps the old
         // password until T2 itself lands. Pre-fix, the pass wrote T1 and only its persist abandoned.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         Program.AddPhoneAndPersist("tok-b", "Phone B");
         var (ok1, _) = Program.RemovePhonesAndRotatePersist(all => all.Where(x => x.Token != "tok-a").ToArray(), "new-password-1");
@@ -247,13 +247,13 @@ public class VlcRotationTests : IDisposable
         // and Movies.Play route, driven here through TryInlinePass) that observes divergence
         // while landed also re-opens FIRST: even though the running VLC forces a deferral, the
         // published state stops claiming completion immediately rather than waiting for a timer pass.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         var (ok, gen) = Program.RemovePhonesAndRotatePersist(all => Array.Empty<Program.PairedPhone>(), "new-password-22");
         Assert.True(ok);
         VlcRotation.PassOnce();                              // lands NEW
         Assert.True(VlcRotation.Landed);
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1"); // the clobber
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1"); // the clobber
         VlcSetup.VlcRunningOverride = () => true;
         var outcome = VlcRotation.TryInlinePass();           // the inline seam itself
         Assert.Equal(VlcRotation.ApplyOutcome.Deferred, outcome); // the write waits for the running VLC
@@ -274,7 +274,7 @@ public class VlcRotationTests : IDisposable
         // window would rewrite OLD over a cleared, unarmed state - no target left, nothing
         // repairs. The pass's quiet-first verify is the ONE clear path. (The pre-fix branch
         // cleared here and fails the armed asserts below.)
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         var (ok, _) = Program.RemovePhonesAndRotatePersist(all => Array.Empty<Program.PairedPhone>(), "new-password-33");
         Assert.True(ok);
@@ -315,13 +315,13 @@ public class VlcRotationTests : IDisposable
         // If the re-open persist is refused, the rollback restores landed and the repair must
         // NOT run: a vlcrc write whose own persist abandons would leave disk NEW with spent OLD
         // grants. State stays consistent and the next pass retries the re-open.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         var (ok, _) = Program.RemovePhonesAndRotatePersist(all => Array.Empty<Program.PairedPhone>(), "new-password-22");
         Assert.True(ok);
         VlcRotation.PassOnce();                              // lands NEW
         Assert.True(VlcRotation.Landed);
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1"); // the clobber
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1"); // the clobber
         Program.StoreBroken = true;
         VlcRotation.PassOnce();                              // re-open persist refused: rollback, NO repair write
         Assert.True(VlcRotation.Landed);                     // not half-re-opened
@@ -338,7 +338,7 @@ public class VlcRotationTests : IDisposable
         // /vlc/setup with a stale password (a kept phone's late Finish carrying OLD) must not
         // stage over the revocation: target, generation and vlcrc stay NEW, and the reply is a
         // non-ok "password changed" so the phone re-fetches the current password through adopt.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         Program.AddPhoneAndPersist("tok-b", "Phone B");
         var (ok, gen) = Program.RemovePhonesAndRotatePersist(all => all.Where(x => x.Token == "tok-b").ToArray(), "new-password-22");
@@ -358,7 +358,7 @@ public class VlcRotationTests : IDisposable
     {
         // Same guard mid-deferral: VLC open, NEW staged but not landed, vlcrc still OLD. A setup
         // call carrying a THIRD value must not replace the outstanding NEW target.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         VlcSetup.VlcRunningOverride = () => true;
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         Program.AddPhoneAndPersist("tok-b", "Phone B");
@@ -378,7 +378,7 @@ public class VlcRotationTests : IDisposable
     {
         // MUST1: the marker must move even while a running VLC blocks the write, or the later
         // landing sees no edge and a kept phone that spent its grant on OLD never re-arms.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         Program.AddPhoneAndPersist("tok-b", "Phone B");
         var kept = Phone("tok-a");
@@ -458,15 +458,15 @@ public class VlcRotationTests : IDisposable
     }
 
     [Fact]
-    public void PasswordEqualityAloneNeverLands_LoopbackBindIsRewritten()
+    public void PasswordEqualityAloneNeverLands_OldAllAddressesBindIsRewrittenToLoopback()
     {
         var pw = "t-123456789012";
-        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=" + pw); // loopback: NOT healthy
+        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=" + pw); // an older all-addresses bind: NOT healthy any more
         Assert.False(VlcSetup.ReadHealthy().HealthyFor(pw));
         using var doc = JsonDocument.Parse(VlcSetup.SetupFromPhone(pw));
         Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());   // the pass rewrote the full config
         Assert.True(VlcSetup.ReadHealthy().HealthyFor(pw));
-        Assert.Equal("0.0.0.0", VlcSetup.ReadVlcrcValue("http-host"));
+        Assert.Equal("127.0.0.1", VlcSetup.ReadVlcrcValue("http-host"));
     }
 
     [Fact]
@@ -492,7 +492,7 @@ public class VlcRotationTests : IDisposable
     {
         // R1: with a NEW target waiting on a running VLC, pair and adopt must serve the OLD
         // vlcrc password and never replace the staged NEW target.
-        WriteVlcrc("extraintf=http", "http-host=0.0.0.0", "http-password=old-password-1");
+        WriteVlcrc("extraintf=http", "http-host=127.0.0.1", "http-password=old-password-1");
         VlcSetup.VlcRunningOverride = () => true;
         Program.AddPhoneAndPersist("tok-a", "Phone A");
         Program.AddPhoneAndPersist("tok-b", "Phone B");

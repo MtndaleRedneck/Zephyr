@@ -100,11 +100,10 @@ internal static class FirewallSetup
             // Create-only, unique-Name, journaled rules (ProgramData journal, admin-written). Nothing is deleted or rewritten by DisplayName:
             // earlier builds' rules ("Zephyr VLC Remote", "Zephyr VLC Remote VLC", "Zephyr VLC Remote Helper") stay as found and are reported below.
             ZephyrLifecycle.LifeLog.Sink = Program.Log;
-            var vlc = Movies.FindVlc();
-            var specs = ExpectedSpecs(Environment.ProcessPath ?? "", vlc);
-            if (vlc == null) Console.Error.WriteLine("VLC is not installed - its firewall rule was skipped.");
+            var specs = ExpectedSpecs(Environment.ProcessPath ?? "");
             var rulesOk = ZephyrLifecycle.ZephyrRules.Install(specs);
             if (!rulesOk) Console.Error.WriteLine("Some firewall rules could not be created as expected; see the helper log. Existing rules were not changed.");
+            RemoveStaleVlcRule();
             ReportOtherRules();
             var wdExit = ZephyrLifecycle.WatchdogSetup.RunInstall();   // 0 ok, 5 skipped, 6 failed: the watchdog never blocks the network setup
             Program.Log("firewall setup: watchdog step exit " + wdExit + ".");
@@ -185,7 +184,7 @@ internal static class FirewallSetup
         var ok = ConfirmDialog.Ask(null,
             "One Windows permission, then setup is done. " +
             "Zephyr VLC Remote needs to let your phone reach this PC on your home network, so Windows will now ask for administrator permission once. " +
-            "It adds firewall rules for the phone connection and for phone discovery, for home (Private) networks and for a Wi-Fi Windows calls Public, in both cases only for devices on the same local network, plus one that opens VLC's own remote on Private networks only, and the listen permission for the phone connection.",
+            "It adds Windows firewall rules that allow the phone connection and phone discovery, only for devices on the same local network, and the listen permission for the phone connection. It does not change your network type.",
             "Continue");
         if (!ok)
         {
@@ -312,17 +311,36 @@ internal static class FirewallSetup
     public static bool RulesHaveCurrentShape()
     {
         // Our own journaled-shape rules read Exact by live read. This says nothing about OTHER rules (older builds' broader ones may still exist): see ReportOtherRules.
-        return ZephyrLifecycle.ZephyrRules.AllExact(ExpectedSpecs(Environment.ProcessPath ?? "", null));
+        return ZephyrLifecycle.ZephyrRules.AllExact(ExpectedSpecs(Environment.ProcessPath ?? ""));
     }
 
-    /// <summary>Four rules (Private LocalSubnet, Public LocalSubnet4) per port: TCP is System (http.sys), UDP is this exe; the vlc.exe rule stays Private + LocalSubnet only.</summary>
-    internal static ZephyrLifecycle.RuleSpec[] ExpectedSpecs(string exe, string? vlcExe)
+    /// <summary>Four rules (Private LocalSubnet, Public LocalSubnet4) per port: TCP is System (http.sys), UDP is this exe. VLC gets no rule: it binds 127.0.0.1 and the helper relays for the phone.</summary>
+    internal static ZephyrLifecycle.RuleSpec[] ExpectedSpecs(string exe)
     {
         var l = new List<ZephyrLifecycle.RuleSpec>();
         l.AddRange(ZephyrLifecycle.ZephyrRules.ForPort("Zephyr VLC Remote " + Program.HttpPort + " TCP", "TCP", Program.HttpPort, "System"));
         l.AddRange(ZephyrLifecycle.ZephyrRules.ForPort("Zephyr VLC Remote " + Program.DiscoveryPort + " UDP", "UDP", Program.DiscoveryPort, exe));
-        if (vlcExe != null) l.Add(new ZephyrLifecycle.RuleSpec("Zephyr VLC Remote VLC web remote (Private)", "Private", "Any", 0, "LocalSubnet", vlcExe));
         return l.ToArray();
+    }
+
+    /// <summary>The display name of the VLC web-remote rule earlier builds created. Obsolete: VLC now binds 127.0.0.1 and the helper relays for the phone, so the rule grants inbound access nothing uses.</summary>
+    internal const string StaleVlcRuleDisplay = "Zephyr VLC Remote VLC web remote (Private)";
+
+    /// <summary>Removes the obsolete VLC web-remote rule from existing installs, by journaled key only (the same delete rule as uninstall:
+    /// removed only where the journal proves this build family created it and the by-key read-back still matches; anything else is left as found and logged).
+    /// A rule an earlier build created without journaling stays and shows up in ReportOtherRules and the vlc.exe firewall inventory.</summary>
+    internal static void RemoveStaleVlcRule()
+    {
+        var (st, j) = ZephyrLifecycle.LifecycleJournalStore.Read();
+        if (st != ZephyrLifecycle.JournalState.Present || j == null) return;
+        var stale = j.Rules.Where(r => r.DisplayName == StaleVlcRuleDisplay).ToList();
+        if (stale.Count == 0) return;
+        var kept = ZephyrLifecycle.ZephyrRules.RemoveJournaled(stale);
+        if (kept.Count == stale.Count) return;
+        var keptKeys = new HashSet<string>(kept.Select(k => k.Key));
+        var rules = j.Rules.Where(r => r.DisplayName != StaleVlcRuleDisplay || keptKeys.Contains(r.Key)).ToList();
+        ZephyrLifecycle.LifecycleJournalStore.Replace(new ZephyrLifecycle.LifecycleJournal(1, rules, j.Watchdog, j.Uncertain, j.UrlAcl));
+        Program.Log("firewall setup: removed the obsolete VLC web-remote firewall rule (VLC is loopback-only now; the helper relays for the phone).");
     }
 
     internal static readonly string[] LegacyRuleNames = { Program.FirewallRule, Program.VlcFirewallRule, Program.LegacyFirewallRule };

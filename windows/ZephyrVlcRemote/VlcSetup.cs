@@ -36,7 +36,7 @@ internal static class VlcSetup
     }
 
     /// <summary>Read vlcrc's health (the tag's own three conditions): password value, extraintf
-    /// merged containing http (or its old name luahttp), and http-host == 0.0.0.0. An unreadable
+    /// merged containing http (or its old name luahttp), and http-host == 127.0.0.1 (the helper relays for the phone). An unreadable
     /// or missing file reports not-healthy; callers treat that as "write the full config".</summary>
     internal static VlcrcHealth ReadHealthy()
     {
@@ -51,7 +51,7 @@ internal static class VlcSetup
             var extraintf = FindValue(lines, "extraintf") ?? "";
             var parts = extraintf.Split(new[] { ',', ':', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
             h.InterfaceOn = parts.Contains("http") || parts.Contains("luahttp");
-            h.HostOk = FindValue(lines, "http-host") == "0.0.0.0";
+            h.HostOk = FindValue(lines, "http-host") == "127.0.0.1";
         }
         catch { /* exists but unreadable right now: ReadOk stays false, health unknown */ }
         return h;
@@ -59,7 +59,7 @@ internal static class VlcSetup
 
     /// <summary>The rotation pass's atomic write: temp + rename in the vlc dir, so no partial
     /// vlcrc is ever readable, and the FULL healthy config every time - merge-upsert extraintf
-    /// (another interface already there is never dropped), the password, and the 0.0.0.0 bind.
+    /// (another interface already there is never dropped), the password, and the loopback-only bind.
     /// Never a password-only line.</summary>
     internal static bool TryAtomicWriteHealthy(string password)
     {
@@ -71,7 +71,8 @@ internal static class VlcSetup
         Upsert(lines, "http-password", password);
         // Listen on every address (not just localhost) so a hand-opened VLC takes the phone
         // too; the password and the Private-only firewall rule guard it.
-        Upsert(lines, "http-host", "0.0.0.0");
+        // VLC's web interface listens on this PC only; the phone reaches it through the helper's pinned TLS (/vlc/relay).
+        Upsert(lines, "http-host", "127.0.0.1");
         var tmp = Path.Combine(dir, "vlcrc.zephyr-tmp-" + Guid.NewGuid().ToString("N"));
         File.WriteAllLines(tmp, lines);
         try
@@ -113,8 +114,8 @@ internal static class VlcSetup
     public static bool Pending => VlcRotation.PendingPublished;
 
     /// <summary>The PC's attestation for the phone's setup check: vlcrc right now carries
-    /// everything phone control needs - the web interface enabled (extraintf=http), a bind
-    /// the phone can reach (http-host set and not loopback-only), and a live password - and
+    /// everything phone control needs - the web interface enabled (extraintf=http), a loopback-only
+    /// bind (the helper relays for the phone; http-host is exactly 127.0.0.1), and a live password - and
     /// no write is still waiting. Password equality alone is never enough.</summary>
     public static bool Configured
     {
@@ -125,10 +126,8 @@ internal static class VlcSetup
             var extraintf = ReadVlcrcValue("extraintf") ?? "";
             var parts = extraintf.Split(new[] { ',', ':', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
             if (!parts.Contains("http") && !parts.Contains("luahttp")) return false; // interface off
-            var host = ReadVlcrcValue("http-host");
-            if (string.IsNullOrEmpty(host)) return false; // VLC's default binds localhost only
-            if (host is "127.0.0.1" or "localhost" or "::1") return false; // the phone could never reach it
-            return true;
+            // Anything but loopback (an older 0.0.0.0, or no value) is not configured: setup rewrites it to 127.0.0.1.
+            return ReadVlcrcValue("http-host") == "127.0.0.1";
         }
     }
 

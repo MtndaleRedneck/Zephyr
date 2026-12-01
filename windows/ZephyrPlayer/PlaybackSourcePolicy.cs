@@ -45,7 +45,7 @@ internal static class PlaybackSourcePolicy
             }
             catch { return false; }
         }
-        if (uri.Scheme != "http" || !IPAddress.TryParse(uri.Host, out var host)
+        if (uri.Scheme != "https" || !IPAddress.TryParse(uri.Host, out var host)
             || host.AddressFamily != AddressFamily.InterNetwork || !PlaybackServer.IsPrivateAddress(host)
             || !host.Equals(peer) || uri.Port < 1024) return false;
         return Regex.IsMatch(uri.AbsolutePath, subtitle ? @"^/s/[a-zA-Z0-9_-]{1,128}/[0-9]+/sub/[0-9]+$" : @"^/s/[a-zA-Z0-9_-]{1,128}/[0-9]+$");

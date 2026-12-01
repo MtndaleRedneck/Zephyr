@@ -57,7 +57,12 @@ internal sealed class StubInput : IInputSink
 
 internal sealed class StubControl : IPlaybackControl
 {
-    private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+    // Same trust rule as the real Player: https only, no chain or name check, the phone's pinned key or nothing.
+    private static readonly HttpClient Http = new HttpClient(new HttpClientHandler
+    {
+        UseProxy = false, AllowAutoRedirect = false,
+        ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) => PhonePins.Matches(msg?.RequestUri, cert),
+    }) { Timeout = TimeSpan.FromSeconds(10) };
     private string _lastPlay = "none";
     public string LastError = "";
 
@@ -66,7 +71,7 @@ internal sealed class StubControl : IPlaybackControl
         Play(url, pos, subs);
         // Phone->player stream handoff, for real: fetch what the phone serves.
         // adb reverse maps this host's 127.0.0.1:<port> to the emulator.
-        if (url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        if (url.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
         {
             try
             {

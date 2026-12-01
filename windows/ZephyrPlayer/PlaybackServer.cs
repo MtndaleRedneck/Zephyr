@@ -1,6 +1,7 @@
 using System;
 using SecureLan;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -174,7 +175,7 @@ namespace ZephyrPlayer
                     return;
                 }
                 if (!TrustedRequest(ctx)) {await Reply(ctx,403,"{\"error\":\"origin or host refused\"}");return;}
-                // Pairing is the ONE unauthenticated route: the phone trades the 6-digit
+                // Pairing is the ONE unauthenticated route: the phone trades the 4-digit
                 // code on the player screen for a pairing token (protocol.md Pairing).
                 if (ctx.Request.HttpMethod == "POST" && path == "/pair")
                 {
@@ -230,7 +231,8 @@ namespace ZephyrPlayer
                     var subs = doc.TryGetProperty("subtitles", out var s)
                         ? System.Text.Json.JsonSerializer.Deserialize<string[]>(s.GetRawText()) ?? Array.Empty<string>()
                         : Array.Empty<string>();
-                    if (!PlaybackSourcePolicy.AllowedSet(url, subs, _settings.LibraryFolder, ctx.Request.RemoteEndPoint.Address)) { await Reply(ctx, 400, "{\"error\":\"playback source not allowed\"}"); return; }
+                    if (!PlaybackSourcePolicy.AllowedSet(url, subs, _settings.LibraryFolder, ctx.Request.RemoteEndPoint.Address)
+                        || !RegisterPhonePin(doc, url, subs)) { await Reply(ctx, 400, "{\"error\":\"playback source not allowed\"}"); return; }
                     // Dark PC screen: starting a movie is a press, so this tap only wakes the screen.
                     if (_display != null && _display.ShouldSwallowDiscrete()) { await Reply(ctx, 200, "{\"ok\":true,\"woke\":true}"); return; }
                     await _onPlay(url, position, subs);
@@ -312,7 +314,8 @@ namespace ZephyrPlayer
                                 ? System.Text.Json.JsonSerializer.Deserialize<string[]>(cs.GetRawText()) ?? Array.Empty<string>()
                                 : Array.Empty<string>();
                             if (url.Length == 0) { await Reply(ctx, 400, "{\"error\":\"no url\"}"); return; }
-                            if (!PlaybackSourcePolicy.AllowedSet(url, subs, _settings.LibraryFolder, ctx.Request.RemoteEndPoint.Address)) { await Reply(ctx, 400, "{\"error\":\"playback source not allowed\"}"); return; }
+                            if (!PlaybackSourcePolicy.AllowedSet(url, subs, _settings.LibraryFolder, ctx.Request.RemoteEndPoint.Address)
+                                || !RegisterPhonePin(cjson, url, subs)) { await Reply(ctx, 400, "{\"error\":\"playback source not allowed\"}"); return; }
                             if(_control is IAsyncPlaybackControl asyncControl) await asyncControl.PlayAsync(url,pos,subs);
                             else _control.Play(url, pos, subs);
                             break;
@@ -428,6 +431,20 @@ namespace ZephyrPlayer
         }
 
         private sealed class BodyLimitException : Exception { }
+        /// <summary>A phone source is https on one host:port. Its pin (64 lowercase hex, the SHA-256 of the phone stream key's public half)
+        /// must ride in the same authenticated request. Local library files need no pin. Returns false to refuse the request.</summary>
+        private static bool RegisterPhonePin(System.Text.Json.JsonElement doc, string url, string[] subs)
+        {
+            var remote = new[] { url }.Concat(subs).Where(u => u.StartsWith("https:", StringComparison.OrdinalIgnoreCase)).Select(u => new Uri(u)).ToArray();
+            if (remote.Length == 0) return true;
+            if (remote.Any(u => u.Host != remote[0].Host || u.Port != remote[0].Port)) return false;
+            var pin = doc.ValueKind == System.Text.Json.JsonValueKind.Object && doc.TryGetProperty("pin", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.String
+                ? PhonePins.Parse(p.GetString()) : null;
+            if (pin == null) return false;
+            PhonePins.Set(remote[0], pin);
+            return true;
+        }
+
         private static async Task<string> ReadBody(HttpListenerContext ctx)
         {
             const int max = 64 * 1024;

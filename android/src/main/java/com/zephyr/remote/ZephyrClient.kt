@@ -57,7 +57,7 @@ object ZephyrClient {
         return found.values.toList()
     }
 
-    /** POST /pair - trade the 6-digit code on the player screen for a pairing token.
+    /** POST /pair - trade the 4-digit code on the player screen for a pairing token.
      *  The one unauthenticated call; everything after rides on the returned token. */
     /** A pairing refusal with a plain, screen-ready reason (NEW-A1): the PC's
      *  own words when it sends them, one honest fallback per status when it does
@@ -302,6 +302,8 @@ object ZephyrClient {
         val body = JSONObject()
             .put("url", url)
             .put("subtitles", JSONArray(subtitles))
+            // The phone's stream key pin rides with the request; the Player trusts that key for this one source and nothing else.
+            .apply { if (url.startsWith("https://", ignoreCase = true)) put("pin", StreamTls.pinHex()) }
             .apply { if (position != null) put("position", position) }
             .toString()
             .toRequestBody("application/json".toMediaType())

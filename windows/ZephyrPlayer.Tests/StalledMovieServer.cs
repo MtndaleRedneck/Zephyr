@@ -19,7 +19,7 @@ internal sealed class StalledMovieServer : IDisposable
     internal int Requests;
 
     internal StalledMovieServer()
-    {
+    { PhonePins.TestPlainHttp = true;
         var all = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "clip.mkv"));
         _header = new byte[4096]; Array.Copy(all, _header, _header.Length);
         var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); probe.Start();

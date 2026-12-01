@@ -73,7 +73,7 @@ public class PairVlcrcFailureTests : IDisposable
     {
         Directory.CreateDirectory(VlcDirPath);
         var vlcrc = Path.Combine(VlcDirPath, "vlcrc");
-        File.WriteAllLines(vlcrc, new[] { "extraintf=http", "http-host=0.0.0.0", "http-password=existing-password-1" });
+        File.WriteAllLines(vlcrc, new[] { "extraintf=http", "http-host=127.0.0.1", "http-password=existing-password-1" });
         var before = File.ReadAllBytes(vlcrc);
         int status; JsonElement body;
         using (new FileStream(vlcrc, FileMode.Open, FileAccess.Read, FileShare.None))   // a transient lock

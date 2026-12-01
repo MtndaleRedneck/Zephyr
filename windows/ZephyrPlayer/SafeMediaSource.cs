@@ -57,7 +57,7 @@ internal sealed class SafeMediaSource : IDisposable
     {
         var uri = new Uri(source);
         if (uri.IsFile) return new FileStream(uri.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (uri.Scheme != "http") throw new InvalidDataException("Unsupported media source");
+        if (!(uri.Scheme == "https" && PhonePins.Has(uri)) && !(PhonePins.TestPlainHttp && uri.Scheme == "http")) throw new InvalidDataException("Unsupported media source");
         return new PeerRangeStream(uri,cancellation);
     }
     internal void AddSubtitle(string source,CancellationToken cancellation = default,uint priority = 0)
@@ -236,7 +236,11 @@ internal sealed class SafeCallbackInput : MediaInput
 /// cookies, redirects, or server-selected protocols reach libVLC.</summary>
 internal sealed class PeerRangeStream : Stream
 {
-    private static readonly HttpClient Http = new(new HttpClientHandler {AllowAutoRedirect=false,UseProxy=false,UseCookies=false,UseDefaultCredentials=false}) { Timeout=TimeSpan.FromSeconds(15) };
+    /// <summary>Phone sources are HTTPS only. The phone's certificate is self-signed and has no useful name, so the
+    /// chain and host name are not checked; the connection succeeds only when the SHA-256 of the certificate's public
+    /// key equals the pin the phone sent over the already pinned control channel (see <see cref="PhonePins"/>).</summary>
+    private static readonly HttpClient Http = new(new HttpClientHandler {AllowAutoRedirect=false,UseProxy=false,UseCookies=false,UseDefaultCredentials=false,
+        ServerCertificateCustomValidationCallback=(msg,cert,chain,errors)=>PhonePins.Matches(msg?.RequestUri,cert)}) { Timeout=TimeSpan.FromSeconds(15) };
     private readonly Uri _uri;
     private readonly CancellationTokenSource _lifetime=new();
     private int _disposed;

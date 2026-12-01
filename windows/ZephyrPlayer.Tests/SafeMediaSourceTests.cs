@@ -10,6 +10,7 @@ using Xunit;
 namespace ZephyrPlayer.Tests;
 public sealed class SafeMediaSourceTests
 {
+    static SafeMediaSourceTests() { PhonePins.TestPlainHttp = true; }
     [Fact]
     public void SubtitleWhitespaceFlood_IsLinearAndBounded()
     {
