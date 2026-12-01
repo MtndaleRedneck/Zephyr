@@ -17,11 +17,16 @@ class StubVlcTransportListener : RunListener() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val store by lazy { Store(ctx) }
         Vlc.transport = { page, query, connectMs, readMs ->
-            val url = "http://${store.host}:${store.vlcPort}/requests/$page" + (if (query.isEmpty()) "" else "?$query")
+            // Same source the product reads (one locked read of the stored pairing, falling back to the plain saved fields).
+            val snap = runCatching { store.helperVlcSnapshot() }.getOrNull()
+            val host = snap?.endpoint?.host ?: store.host
+            val port = snap?.vlcPort ?: store.vlcPort
+            val pw = snap?.vlcPassword ?: store.vlcPassword
+            val url = "http://$host:$port/requests/$page" + (if (query.isEmpty()) "" else "?$query")
             val c = URL(url).openConnection() as HttpURLConnection
             try {
                 c.connectTimeout = connectMs; c.readTimeout = readMs
-                val creds = android.util.Base64.encodeToString(":${store.vlcPassword}".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+                val creds = android.util.Base64.encodeToString(":$pw".toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
                 c.setRequestProperty("Authorization", "Basic $creds")
                 try { c.connect() } catch (e: java.net.SocketTimeoutException) { throw Vlc.ConnectTimeout("VLC did not answer in time.") }
                 when (c.responseCode) {
