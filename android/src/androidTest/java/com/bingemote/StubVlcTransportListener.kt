@@ -1,7 +1,8 @@
 package com.bingemote
 
-import android.os.Bundle
-import androidx.test.runner.AndroidJUnitRunner
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.runner.Description
+import org.junit.runner.notification.RunListener
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -9,12 +10,11 @@ import java.net.URL
  * Emulator tests talk to local stub VLCs, not to a real PC helper. In the product every VLC request goes through the
  * helper relay (pinned TLS); here the one transport seam is pointed at the stub named by the Store the test seeded
  * (host, vlcPort, vlcPassword), exactly like the pre-relay client did. Tests that need the relay path or a different
- * transport replace Vlc.transport themselves and restore it. Test source only: nothing here ships.
+ * transport replace Vlc.transport themselves and restore it. Test source only: nothing here ships. Enabled by instrumented.sh with -e listener.
  */
-class ZephyrTestRunner : AndroidJUnitRunner() {
-    override fun onCreate(arguments: Bundle?) {
-        super.onCreate(arguments)
-        val ctx = targetContext
+class StubVlcTransportListener : RunListener() {
+    override fun testRunStarted(description: Description?) {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val store by lazy { Store(ctx) }
         Vlc.transport = { page, query, connectMs, readMs ->
             val url = "http://${store.host}:${store.vlcPort}/requests/$page" + (if (query.isEmpty()) "" else "?$query")
