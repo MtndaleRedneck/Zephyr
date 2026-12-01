@@ -45,7 +45,11 @@ internal static class PlaybackSourcePolicy
             }
             catch { return false; }
         }
-        if (!(uri.Scheme == "https" || (PhonePins.TestPlainHttp && uri.Scheme == "http")) || !IPAddress.TryParse(uri.Host, out var host)
+        var plainOk = false;
+#if CI_CAPTURE_HOOK
+        plainOk = PhonePins.TestPlainHttp && uri.Scheme == "http"; // capture build only; compiled out of the shipped binary and the unit-test build
+#endif
+        if (!(uri.Scheme == "https" || plainOk) || !IPAddress.TryParse(uri.Host, out var host)
             || host.AddressFamily != AddressFamily.InterNetwork || !PlaybackServer.IsPrivateAddress(host)
             || !host.Equals(peer) || uri.Port < 1024) return false;
         return Regex.IsMatch(uri.AbsolutePath, subtitle ? @"^/s/[a-zA-Z0-9_-]{1,128}/[0-9]+/sub/[0-9]+$" : @"^/s/[a-zA-Z0-9_-]{1,128}/[0-9]+$");
