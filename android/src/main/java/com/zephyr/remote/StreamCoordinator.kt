@@ -90,6 +90,15 @@ object StreamCoordinator {
         return url to subtitles.indices.map { "${bound.server.baseUrl}/$id/sub/$it" }
     }
 
+    /** After a failed start (bind, handoff or play): end the service this tap started so no "Serving a movie to your PC"
+     *  notification outlives it. An earlier real stream is never cut off: a bound server that already served, or has an open
+     *  stream, keeps running. Call after [release] so the stop is not held back by this tap's own binding. */
+    fun stopAfterFailedStart(context: Context, bound: Bound?) {
+        if (bound != null && (bound.server.servedAny || bound.server.openStreams.get() > 0)) return
+        val app = context.applicationContext
+        app.stopService(Intent(app, StreamService::class.java))
+    }
+
     fun release(context: Context, bound: Bound) {
         runCatching { context.applicationContext.unbindService(bound.connection) }
     }
