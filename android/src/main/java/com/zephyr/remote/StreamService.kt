@@ -65,7 +65,7 @@ class StreamService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Zephyr") // placeholder name pending final branding
             .setContentText("Serving a movie to your PC")
-            .setSmallIcon(android.R.drawable.ic_media_play) // placeholder icon until branding lands
+            .setSmallIcon(com.bingemote.R.drawable.ic_stat_bingemote) // the branded status icon MediaControls already ships
             .addAction(0, "Stop", stopIntent)
             .setOngoing(true)
             .build()

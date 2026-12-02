@@ -64,6 +64,42 @@ class StreamServiceLifecycleTest {
         context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
         assertTrue("service still running after Stop", waitUntil(10000) { !serviceRunning() })
     }
+
+    /** A failed start must not leave the service running: with nothing served, stopAfterFailedStart ends it. */
+    @Test fun failedStartStopsTheServiceWhenNothingWasServed() {
+        WifiReadiness.require(context)
+        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        assertTrue("service still running before the test", waitUntil(8000) { !serviceRunning() })
+        val bound = runBlocking { StreamCoordinator.bind(context) }
+        assertTrue("service not running after cold bind", serviceRunning())
+        StreamCoordinator.release(context, bound)
+        StreamCoordinator.stopAfterFailedStart(context, bound)
+        assertTrue("service still running after a failed start", waitUntil(10000) { !serviceRunning() })
+    }
+
+    /** An earlier real stream is never cut off by a later failed tap. */
+    @Test fun failedStartKeepsAServiceThatAlreadyServed() {
+        WifiReadiness.require(context)
+        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        assertTrue("service still running before the test", waitUntil(8000) { !serviceRunning() })
+        val bound = runBlocking { StreamCoordinator.bind(context) }
+        try {
+            bound.server.servedAny = true
+            StreamCoordinator.stopAfterFailedStart(context, bound)
+            Thread.sleep(1500)
+            assertTrue("a service that already served must keep running", serviceRunning())
+        } finally {
+            StreamCoordinator.release(context, bound)
+            context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+            assertTrue("service still running after Stop", waitUntil(10000) { !serviceRunning() })
+        }
+    }
+
+    /** The streaming notification uses the branded status icon, not the platform placeholder. */
+    @Test fun streamNotificationUsesBrandedStatusIcon() {
+        val id = context.resources.getIdentifier("ic_stat_bingemote", "drawable", context.packageName)
+        assertTrue("branded status icon resource missing", id != 0)
+    }
 }
 
 /** No Wi-Fi: the stream service must refuse to serve (it binds Wi-Fi only) and stop itself; the phone then

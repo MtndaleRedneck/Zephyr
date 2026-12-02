@@ -271,11 +271,20 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             error = "Not paired with the Zephyr Player yet."
             return
         }
+        // Connection gate, before anything starts: no service, no "Serving a movie" notification while the PC is not
+        // connected. Only unreachable gates; vlcClosed / vlcRefused keep their own failure path below.
+        if (remote.unreachable) {
+            error = "The PC isn't connected. Connect, then pick the movie."
+            return
+        }
         starting = true
         scope.launch(Dispatchers.IO) {
+            var serviceStarted = false
+            var bound: StreamCoordinator.Bound? = null
             try {
                 val receiver = StreamTarget.capture(remote.store)   // locked pairing read stays off Main; same failure message via the catch below
-                val bound = StreamCoordinator.bind(context)
+                serviceStarted = true
+                bound = StreamCoordinator.bind(context)
                 try {
                     val movieUri = Uri.parse(item.uri)
                     val (url, subs) = StreamCoordinator.handoff(bound, movieUri, item.name, phoneSubs[item.uri] ?: emptyList())
@@ -285,6 +294,8 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 }
                 withContext(Dispatchers.Main) { onBack() }
             } catch (e: Exception) {
+                // The tap started the service; a failed handoff or play must not leave it running.
+                if (serviceStarted) StreamCoordinator.stopAfterFailedStart(context, bound)
                 withContext(Dispatchers.Main) { error = plainPlayerError(e, "Couldn't start the stream.") }
             } finally { starting = false }
         }
