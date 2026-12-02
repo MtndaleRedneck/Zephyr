@@ -16,10 +16,12 @@ class RefinementsUiTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val ctx get() = inst.targetContext
     private val device = UiDevice.getInstance(inst)
-    private fun launch(screen: String) {
-        ctx.startActivity(Intent(ctx, MainActivity::class.java)
+    private fun launch(screen: String, paired: Boolean = false) {
+        val i = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            .putExtra("screen", screen).putExtra("pcdemo", "true").putExtra("statuscase", "cur-g"))
+            .putExtra("screen", screen).putExtra("pcdemo", "true").putExtra("statuscase", "cur-g")
+        if (paired) i.putExtra("demopaired", "true")   // the rig's paired state; a fake token is not a real pairing and is now shown honestly as not connected
+        ctx.startActivity(i)
     }
     @Test fun yourPcUnpairedIsHonest() {
         Store(ctx).helperToken = ""
@@ -30,7 +32,7 @@ class RefinementsUiTest {
     @Test fun yourPcCaptionAndPairButtonFit() {
         // Model an existing paired install, not the prior test's empty token.
         Store(ctx).helperToken = "fixture-paired-token"
-        launch("yourpc")
+        launch("yourpc", paired = true)
         val caption = device.wait(Until.findObject(By.text("Attempting to reconnect in the background")), 30000)
         assertNotNull("caption missing/truncated", caption)
         val button = device.findObject(By.text("Pair again"))
