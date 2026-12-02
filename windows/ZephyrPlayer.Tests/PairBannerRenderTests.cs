@@ -255,6 +255,36 @@ namespace ZephyrPlayer.Tests
             Assert.Equal("4\u20098\u20092\u20099", PairingPanel.FormatCode("4829"));
         }
 
+        private static PairedStore TempStore()
+        {
+            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zephyr-newcode-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(dir);
+            return new PairedStore(System.IO.Path.Combine(dir, "paired.json"));
+        }
+
+        [Fact]
+        public void NewCode_ReplacesTheNeverConnectedEntryEvenWithADefaultName()
+        {
+            var store = TempStore();
+            store.Add("tok-old", "My phone");
+            store.Add("tok-other", "Kitchen phone");
+            store.PendingReplaceToken = "tok-old";
+            store.Add("tok-new", "My phone");
+            Assert.Equal(new[] { "tok-new", "tok-other" }, store.Entries().Select(e => e.Token).OrderBy(x => x, StringComparer.Ordinal).ToArray());
+            Assert.Null(store.PendingReplaceToken);
+        }
+
+        [Fact]
+        public void NewCode_NeverReplacesAPhoneThatHasConnected()
+        {
+            var store = TempStore();
+            store.Add("tok-seen", "My phone");
+            Assert.True(store.ValidateAndTouch("tok-seen"));
+            store.PendingReplaceToken = "tok-seen";
+            store.Add("tok-new", "Phone 2");
+            Assert.Equal(2, store.Entries().Count);
+        }
+
         [Fact]
         public void PhoneCard_Forget_RemovesThePhone()
         {

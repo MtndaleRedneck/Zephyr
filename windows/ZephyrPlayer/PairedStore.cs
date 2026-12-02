@@ -86,6 +86,9 @@ namespace ZephyrPlayer
         /// <summary>Pairing flow only: persist a fresh token alongside any existing ones.</summary>
         public void Add(string token) => Add(token, "My phone");
 
+        /// <summary>Set by a paired phone's "New code" button: that entry (if it has never connected) is replaced when the new pairing lands, whatever its name. Cleared by every other pairing start.</summary>
+        public volatile string? PendingReplaceToken;
+
         public void Add(string token, string name)
         {
             lock (_sync)
@@ -104,8 +107,11 @@ namespace ZephyrPlayer
                 // replaced, and no other phone is touched.
                 if (!(newName.Equals("My phone", StringComparison.OrdinalIgnoreCase) || System.Text.RegularExpressions.Regex.IsMatch(newName, "^Phone [0-9]+$")))
                     next.RemoveAll(e => e.Name.Trim().Equals(newName, StringComparison.OrdinalIgnoreCase) && !IsConnected(e.Token));
+                var replaceToken = PendingReplaceToken;
+                if (replaceToken != null) next.RemoveAll(e => e.Token == replaceToken && LastSeen(e.Token) == null);
                 next.Add(new Entry(token, newName, DateTime.UtcNow));
-                PersistLocked(next);
+                PersistLocked(next);   // a refused save throws before the next line: PendingReplaceToken stays set so the retry keeps the replace
+                PendingReplaceToken = null;
                 _cache = next;
             }
             Changed?.Invoke(this, EventArgs.Empty);
