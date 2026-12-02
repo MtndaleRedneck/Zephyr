@@ -85,6 +85,7 @@ namespace ZephyrPlayer
         private void Mint(bool userStarted = false)
         {
             var name = PhoneNameBox.Text.Trim();
+            _store.PendingReplaceToken = null;
             _pairStarted(name);
             PhoneNameBox.IsReadOnly = true;
             // The gate hands the code out only at mint time; mirror it for display.
@@ -112,6 +113,7 @@ namespace ZephyrPlayer
         private void OnCancelCode(object sender, RoutedEventArgs e)
         {
             _gate.CancelCode();
+            _store.PendingReplaceToken = null;
             PhoneNameBox.IsReadOnly = false;
             _codeShowing = false;
             CodePanel.Visibility = Visibility.Collapsed;
@@ -290,6 +292,7 @@ namespace ZephyrPlayer
             {
                 PhoneNameBox.Text = entry.Name;
                 Mint(userStarted: true);
+                _store.PendingReplaceToken = token;
             }
             ShowCode();
         }
