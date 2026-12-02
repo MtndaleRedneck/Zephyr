@@ -99,7 +99,13 @@ internal static class Program
         /// The password value itself is never stored here.</summary>
         public string? AdoptRequestId { get; set; }
         public DateTime? AdoptServedAtUtc { get; set; }
+        /// <summary>In memory only, never saved: when this phone last authenticated in this run. Null = has not connected since the app started.</summary>
+        public DateTime? LastSeenUtc { get; set; }
     }
+
+    /// <summary>True for the names the app hands out itself ("Phone 2", "My phone"). Two different phones can share one, so a default name never replaces an older entry.</summary>
+    internal static bool IsDefaultPhoneName(string name) =>
+        string.IsNullOrWhiteSpace(name) || name.Trim().Equals("My phone", StringComparison.OrdinalIgnoreCase) || System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), "^Phone [0-9]+$");
 
     /// <summary>One entry per paired phone. Pairing adds one; Remove takes one out.</summary>
     internal static readonly List<PairedPhone> Phones = new();
@@ -840,13 +846,21 @@ internal static class Program
         lock (ConfigSaveLock)
         {
             var phone = new PairedPhone { Token = token, Name = "" };
+            PairedPhone[] replaced;
             lock (PhonesLock)
             {
                 phone.Name = string.IsNullOrWhiteSpace(name) ? "Phone " + (Phones.Count + 1) : name!.Trim();
+                // A phone that pairs again under its own name replaces its old entry (the old
+                // token is dead to that phone). Default names and a phone that is connected
+                // right now are never replaced. Only the entry is swapped; no other phone moves.
+                replaced = IsDefaultPhoneName(phone.Name) ? new PairedPhone[0]
+                    : Phones.Where(p => p.Name.Trim().Equals(phone.Name, StringComparison.OrdinalIgnoreCase)
+                                        && !(p.LastSeenUtc is DateTime seen && DateTime.UtcNow - seen < TimeSpan.FromSeconds(15))).ToArray();
+                foreach (var r in replaced) Phones.Remove(r);
                 Phones.Add(phone);
             }
             try { SaveConfig(); }
-            catch { lock (PhonesLock) { Phones.Remove(phone); } throw; }
+            catch { lock (PhonesLock) { Phones.Remove(phone); foreach (var r in replaced) Phones.Add(r); } throw; }
         }
     }
 

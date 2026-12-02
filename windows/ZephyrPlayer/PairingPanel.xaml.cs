@@ -217,7 +217,7 @@ namespace ZephyrPlayer
         internal static string PhoneStatus(bool connected, DateTime? lastSeenUtc, DateTime nowLocal)
         {
             if (connected) return "Connected now";
-            if (lastSeenUtc is not DateTime seen) return "Not connected this session";
+            if (lastSeenUtc is not DateTime seen) return "Not connected yet. If it can't connect, pair it again.";
             var local = seen.ToLocalTime();
             if (local.Date == nowLocal.Date) return "Last seen today, " + local.ToString("t");
             if (local.Date == nowLocal.Date.AddDays(-1)) return "Last seen yesterday";

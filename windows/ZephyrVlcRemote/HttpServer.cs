@@ -316,7 +316,16 @@ internal sealed class HttpServer : IDisposable
     {
         var token = req.Headers["X-Zephyr-VLC-Remote-Token"];
         if (token == null) return false;
-        lock (Program.PhonesLock) { return Program.Phones.Any(p => ConstantTimeEq(token, p.Token)); }
+        var firstSeen = false;
+        bool found;
+        lock (Program.PhonesLock)
+        {
+            var phone = Program.Phones.FirstOrDefault(p => ConstantTimeEq(token, p.Token));
+            found = phone != null;
+            if (phone != null) { firstSeen = phone.LastSeenUtc == null; phone.LastSeenUtc = DateTime.UtcNow; }
+        }
+        if (firstSeen) { try { Program.PhonesChanged?.Invoke(); } catch { } } // the list drops its "not connected yet" note
+        return found;
     }
 
     /// <summary>POST /vlc/adopt: {requestId} fetches the PC's VLC password once per paired
