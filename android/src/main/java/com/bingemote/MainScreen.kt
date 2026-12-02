@@ -208,7 +208,7 @@ private fun HomeContent(
                 Text(
                     if (remote.shownSource == Source.ZEPHYR) "Zephyr PC isn't paired" else "VLC PC isn't paired",
                     color = OnAccent, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 2,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,   // one line in every state: a long title never makes the card taller
                 )
                 Text(
                     "Tap here to open Settings and pair it",
@@ -219,10 +219,10 @@ private fun HomeContent(
                 if (refused) "VLC refused the password" else if (lost) "Trying to reconnect" else if (vlcOut) "VLC isn't open"
                 else s?.title?.let { displayName(it).ifBlank { "Nothing playing" } } ?: "Nothing playing",
                 color = OnAccent, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                maxLines = 2,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             Text(
-                if (refused) "Pair again in Settings to get the password from your PC"
+                if (refused) "Pair again in Settings"
                 else if (lost) "Both devices need to be on the same network"
                 else if (vlcOut) "Pick a film in Movies and it starts by itself"
                 else when (s?.state) {

@@ -170,7 +170,7 @@ private fun FeedbackButton(label: String, onClick: () -> Unit) {
         onTap = onClick,
         background = OrangeGradient,
         modifier = Modifier.fillMaxWidth().height(48.dp),
-        corner = 14.dp,
+        corner = 16.dp,
     ) {
         Text(label, color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }

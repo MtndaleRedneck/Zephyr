@@ -240,7 +240,7 @@ fun SetupScreen(
                             // Unselected rows carry the orange outline so they read as tappable
                             // (approved); the selected row keeps the solid orange fill.
                             modifier = Modifier.fillMaxWidth().height(52.dp)
-                                .then(if (isSel) Modifier else Modifier.border(1.dp, Orange, RoundedCornerShape(18.dp))),
+                                .then(if (isSel) Modifier else Modifier.border(1.dp, Orange, RoundedCornerShape(16.dp))),
                         ) {
                             Text(
                                 "${h.name}  (${h.host})",
@@ -414,7 +414,7 @@ fun SetupScreen(
 @Composable
 internal fun SetupCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CardGradient).padding(16.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardGradient).padding(16.dp),
         content = content,
     )
 }
@@ -433,7 +433,7 @@ internal fun OrangeButton(label: String, enabled: Boolean = true, onClick: () ->
         onTap = { if (enabled) onClick() },
         background = if (enabled) OrangeGradient else CardGradient,
         modifier = Modifier.fillMaxWidth().height(48.dp),
-        corner = 14.dp,
+        corner = 16.dp,
         enabled = enabled,
     ) {
         Text(label, color = if (enabled) OnAccent else Dimmed, fontSize = 15.sp, fontWeight = FontWeight.Bold)
