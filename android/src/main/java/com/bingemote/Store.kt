@@ -105,6 +105,13 @@ class Store internal constructor(
         get() = prefs.getBoolean("haptics", true)
         set(v) = prefs.edit().putBoolean("haptics", v).apply()
 
+    /** Last-known "VLC isn't open" state: the remote screen's first frame paints this instead
+     *  of guessing, so the hero never flashes one text and swaps a beat later. A poll corrects
+     *  it within one cycle when the world changed. */
+    var vlcWasClosed: Boolean
+        get() = prefs.getBoolean("vlcWasClosed", false)
+        set(v) = prefs.edit().putBoolean("vlcWasClosed", v).apply()
+
     /** Notification permission was already requested once (teardown C1: asked once at
      *  the first phone stream on Android 13+, never nagged again). */
     var notifPermissionAsked: Boolean

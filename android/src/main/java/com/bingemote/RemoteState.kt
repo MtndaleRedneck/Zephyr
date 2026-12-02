@@ -46,8 +46,15 @@ class RemoteState(
     val shownStatus: VlcStatus?
         get() = if (unreachable || vlcClosed || vlcRefused) null else status
 
-    /** VLC didn't answer but the helper did: the PC is fine, VLC just isn't open. */
-    var vlcClosed by mutableStateOf(false)
+    /** VLC didn't answer but the helper did: the PC is fine, VLC just isn't open.
+     *  Seeded from the last-known state so screen entry never flashes the wrong hero text. */
+    var vlcClosed by mutableStateOf(store.vlcWasClosed)
+        internal set // tests seed it directly; production writes go through setVlcClosed
+
+    private fun setVlcClosed(v: Boolean) {
+        vlcClosed = v
+        store.vlcWasClosed = v
+    }
     /** VLC refused the password and the one automatic heal (the adoption fetch) is spent:
      *  the card says so and points at re-pair or the PC-side setting. */
     var vlcRefused by mutableStateOf(false)
@@ -107,7 +114,7 @@ class RemoteState(
         // Poll-derived state described the old PC. Reset it to "connecting" here, on Main, after the pairing write (which ran on IO before this):
         // a stale poll block either ran earlier (this overwrites it) or sees a different token and publishes nothing.
         status = null; failures = 0; helperFailures = 0; helperDownAt = 0L; closedPolls = 0; lastConnectedAt = 0L
-        unreachable = false; vlcClosed = false; vlcRefused = false; helperDown = false; helperNotice = false; unpaired = false
+        unreachable = false; setVlcClosed(false); vlcRefused = false; helperDown = false; helperNotice = false; unpaired = false
         winVolume = null; connecting = true; muted = false; keyChanged = false   // keyChanged is recomputed from shared state on the next poll
     }
 
@@ -204,7 +211,7 @@ class RemoteState(
         // Helper-only subtitle work must not outlive the source it belonged to.
         subtitleRequest++; subtitleListRequest++; subtitleFolder = null; pickedSubtitleFile = null
         subtitleListLoading = false; subtitleMutationLoading = false; subtitleListInFlight = false
-        muted = false; vlcClosed = false; vlcRefused = false
+        muted = false; setVlcClosed(false); vlcRefused = false
         helperDown = false; helperNotice = false; helperMovedTo = null; movedGate.clear(); unpaired = false
         zephyrGate.clear(); zephyrMovedTo = null; zephyrPairAgainFor = null
         failures = 0; connecting = true; unreachable = true
@@ -252,7 +259,7 @@ class RemoteState(
             // not keep accusing the NEW pairing until an app restart.
             PairingStatePolicy.onSuccess().also { unpaired = it.unpaired; unreachable = it.unreachable; failures = it.failures }
             onZephyrAuthenticatedPoll(zPoll)
-            vlcClosed = false; vlcRefused = false; helperNotice = false; helperDown = false
+            setVlcClosed(false); vlcRefused = false; helperNotice = false; helperDown = false
         } catch (e: ZephyrClient.BadToken) {
             if (store.selectedSource != Source.ZEPHYR || !zPoll.same(store.zephyrTarget())) return
             // The PC removed this phone's pairing - say "pair again", not "can't reach"
@@ -435,7 +442,7 @@ class RemoteState(
         } else winVolume = null
         // A cached VLC-closed state must not mask a subsequent loss of the PC.
         // Helper liveness is checked on every poll, including the skipped VLC cycles.
-        if (helperDown && vlcClosed) vlcClosed = false
+        if (helperDown && vlcClosed) setVlcClosed(false)
         if (skipVlc) return
         try {
             val s = vlcDeferred!!.await()
@@ -458,7 +465,7 @@ class RemoteState(
             failures = 0
             unreachable = false
             vlcRefused = false
-            vlcClosed = false
+            setVlcClosed(false)
             closedPolls = 0
             connecting = false
             expectingVlc = false
@@ -489,7 +496,7 @@ class RemoteState(
             failures++
             if (failures >= UNREACHABLE_AFTER) {
                 unreachable = true
-                vlcClosed = closed
+                setVlcClosed(closed)
                 rediscover() // always on since 1.9 (the toggle is gone: nobody had a reason to shut it off)
             }
         }
