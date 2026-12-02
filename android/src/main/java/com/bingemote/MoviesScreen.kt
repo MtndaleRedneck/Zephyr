@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -635,25 +636,8 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
 
     Column(Modifier.fillMaxSize().background(Bg)) {
         ScreenHeader("Movies", hapticsOn = remote.store.haptics, matchHomeRow = true, onBack = onBack)
-        // The reconnect banner, verbatim from the home hero: same gradient, radius, ink,
-        // sizes and strings. The Movies title and back arrow stay put above it.
-        if (lost) {
-            Box(
-                Modifier
-                    .padding(horizontal = 16.dp)
-                    .fillMaxWidth()
-                    .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = Orange, spotColor = Orange)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(OrangeGradient)
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-            ) {
-                Column {
-                    Text("Trying to reconnect", color = OnAccent, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text("Both devices need to be on the same network", color = OnAccentSub, fontSize = 14.sp, letterSpacing = 0.sp)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-        }
+        // No banner above the toggle: Home and Movies keep header, toggle and path line at identical
+        // positions whatever the connection says. The reconnect notice rides at the top of the list below.
         // Origin selector, pinned at the very top: orange = active origin (dark text),
         // muted = inactive. It never moves, whichever tab is showing.
         Row(
@@ -685,11 +669,14 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         val pathLine = if (origin == Origin.PHONE)
             phoneFolderDisplay(remote.store.moviesPhoneTreeUri) + phoneStack.joinToString("") { " › " + it.second }
         else pcCrumb(remote.store.moviesPath, path)
+        // One line, never wrapping; a long path scrolls so the CURRENT folder (the end) is what shows.
+        val pathScroll = androidx.compose.foundation.rememberScrollState()
+        androidx.compose.runtime.LaunchedEffect(pathLine, pathScroll.maxValue) { pathScroll.scrollTo(pathScroll.maxValue) }
         Text(
             pathLine.ifBlank { " " },
             color = Muted, fontSize = 13.sp,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(horizontal = 16.dp).horizontalScroll(pathScroll),
         )
         Spacer(Modifier.height(10.dp))
 
@@ -699,10 +686,27 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 .weight(1f)
                 .padding(horizontal = 16.dp),
         ) {
+            if (origin == Origin.PC && lost) item {
+                // The reconnect banner, verbatim from the home hero (same gradient, radius, ink, sizes, strings), inside the list so nothing above it moves.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 5.dp)
+                        .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = Orange, spotColor = Orange)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(OrangeGradient)
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                ) {
+                    Column {
+                        Text("Trying to reconnect", color = OnAccent, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("Both devices need to be on the same network", color = OnAccentSub, fontSize = 14.sp, letterSpacing = 0.sp)
+                    }
+                }
+            }
             when {
                 // While the banner says the PC is gone, the list area stays quiet: no spinner,
                 // no error card, no wrong "No videos" - just the last list if there is one.
-                origin == Origin.PC && lost && items.isEmpty() -> item { Spacer(Modifier.height(1.dp)) }
+                origin == Origin.PC && lost && items.isEmpty() -> Unit
                 loading && items.isEmpty() && (!lost || origin == Origin.PHONE) -> item { ListMessage("Loading\u2026", loading = true) }
                 error != null && (!lost || origin == Origin.PHONE) -> item {
                     if (origin == Origin.PHONE && phoneTree() == null)
@@ -778,14 +782,11 @@ private fun fmtClock(sec: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%d:%02d".format(m, ss)
 }
 
-/** The PC path line as a breadcrumb from the FIRST folder (the assigned root where browsing started):
- *  root "C:\Movies" + path "C:\Movies\.Watched\Cars" -> "Movies > .Watched > Cars"; on the root itself just "Movies". */
+/** The PC path line: the WHOLE path from where it starts to the current folder, written the way the phone side
+ *  writes its own ("C:\Movies\.Watched\Cars" -> "C: > Movies > .Watched > Cars"). Nothing set yet shows "Movies". */
 internal fun pcCrumb(root: String, path: String): String {
-    fun parts(x: String) = x.replace('/', '\\').split('\\').filter { it.isNotBlank() && !it.endsWith(":") }
-    val rp = parts(root); val pp = parts(path.ifBlank { root })
-    val under = rp.isNotEmpty() && pp.size >= rp.size && rp.indices.all { rp[it].equals(pp[it], ignoreCase = true) }
-    if (!under) return if (pp.isEmpty()) "Movies" else prettyPath(path.ifBlank { root })
-    return (listOf(rp.last()) + pp.drop(rp.size)).joinToString(" \u203A ")
+    val parts = path.ifBlank { root }.replace('/', '\\').split('\\').filter { it.isNotBlank() }
+    return if (parts.isEmpty()) "Movies" else parts.joinToString(" \u203A ")
 }
 
 /** "C:\Users\you\Desktop\Movies" -> "Desktop > Movies" for the path line. */
