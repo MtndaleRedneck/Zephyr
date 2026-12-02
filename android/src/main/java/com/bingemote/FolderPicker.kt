@@ -228,7 +228,7 @@ fun FolderPickerScreen(remote: RemoteState, listState: LazyListState, onPick: (S
                 },
                 background = OrangeGradient,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                corner = 14.dp,
+                corner = 16.dp,
                 // Dimmed at "All drives", where there is nothing to select yet.
                 enabled = path.isNotEmpty() && !saving,
             ) {

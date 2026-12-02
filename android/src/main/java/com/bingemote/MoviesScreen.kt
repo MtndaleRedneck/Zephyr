@@ -648,7 +648,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                     .padding(horizontal = 18.dp, vertical = 16.dp),
             ) {
                 Column {
-                    Text("Trying to reconnect", color = OnAccent, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    Text("Trying to reconnect", color = OnAccent, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text("Both devices need to be on the same network", color = OnAccentSub, fontSize = 14.sp, letterSpacing = 0.sp)
                 }
             }
@@ -660,7 +660,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))   // same radius as the folder and file rows below
                 .background(Card),
         ) {
             listOf(Origin.PC, Origin.PHONE).forEach { o ->
@@ -668,7 +668,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 Box(
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(if (sel) OrangeGradient else androidx.compose.ui.graphics.Brush.linearGradient(listOf(Card, Card)))
                         .clickable { switchOrigin(o) }
                         .padding(vertical = 10.dp),
@@ -684,7 +684,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         // a blank path reserves the same one-line height - so the list below never moves.
         val pathLine = if (origin == Origin.PHONE)
             phoneFolderDisplay(remote.store.moviesPhoneTreeUri) + phoneStack.joinToString("") { " › " + it.second }
-        else prettyPath(path)
+        else pcCrumb(remote.store.moviesPath, path)
         Text(
             pathLine.ifBlank { " " },
             color = Muted, fontSize = 13.sp,
@@ -776,6 +776,16 @@ private data class ResumeAsk(val path: String, val positionSec: Long, val length
 private fun fmtClock(sec: Long): String {
     val h = sec / 3600; val m = (sec % 3600) / 60; val ss = sec % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%d:%02d".format(m, ss)
+}
+
+/** The PC path line as a breadcrumb from the FIRST folder (the assigned root where browsing started):
+ *  root "C:\Movies" + path "C:\Movies\.Watched\Cars" -> "Movies > .Watched > Cars"; on the root itself just "Movies". */
+internal fun pcCrumb(root: String, path: String): String {
+    fun parts(x: String) = x.replace('/', '\\').split('\\').filter { it.isNotBlank() && !it.endsWith(":") }
+    val rp = parts(root); val pp = parts(path.ifBlank { root })
+    val under = rp.isNotEmpty() && pp.size >= rp.size && rp.indices.all { rp[it].equals(pp[it], ignoreCase = true) }
+    if (!under) return if (pp.isEmpty()) "Movies" else prettyPath(path.ifBlank { root })
+    return (listOf(rp.last()) + pp.drop(rp.size)).joinToString(" \u203A ")
 }
 
 /** "C:\Users\you\Desktop\Movies" -> "Desktop > Movies" for the path line. */

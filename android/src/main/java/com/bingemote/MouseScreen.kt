@@ -459,7 +459,7 @@ if (lastX != 0f || lastY != 0f) fire { InputRouter.move(remote, lastX * remote.s
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 84.dp, end = 40.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Card)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
@@ -494,7 +494,7 @@ private fun SpeedStep(glyph: String, hapticsOn: Boolean, onTap: () -> Unit) {
     Box(
         Modifier
             .size(52.dp, 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(HeaderBtn)
             // Ripple + tick like every other button (it had neither).
             .clickable(role = androidx.compose.ui.semantics.Role.Button) {
@@ -523,8 +523,8 @@ private fun MouseButton(
     Box(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .shadow(if (pressed) 2.dp else 6.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
+            .shadow(if (pressed) 2.dp else 6.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(CardGradient)
             .pointerInput(Unit) {
                 awaitEachGesture {

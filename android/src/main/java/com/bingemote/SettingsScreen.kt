@@ -138,7 +138,7 @@ fun SettingsScreen(
         // Same bar as Home and Movies: 12dp above, 44dp row, 12dp below (68dp).
         ScreenHeader("Settings", hapticsOn = haptics, edge = 0.dp, matchHomeRow = true, onBack = onBack)
         if (store.secureStoreBroken) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
                     "Your saved sign-ins couldn't be opened this time (secure storage problem). Nothing was deleted. Close and reopen the app; new pairings can't be saved until this clears.",
                     color = ErrorRed, fontSize = 13.sp, lineHeight = 18.sp,
@@ -220,7 +220,7 @@ fun SettingsScreen(
             }
             else store.moviesPath.ifBlank { "Not set yet. Tap Browse PC folders." }
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
             ) {
                 Text(
                     folderRowText,
@@ -233,7 +233,7 @@ fun SettingsScreen(
                 onTap = { pickingMovies = true },
                 background = OrangeGradient,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                corner = 14.dp,
+                corner = 16.dp,
                 hapticsOn = haptics,
             ) {
                 Text(
@@ -244,7 +244,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
             ) {
                 Text(
                     phoneFolderDisplay(store.moviesPhoneTreeUri),
@@ -257,7 +257,7 @@ fun SettingsScreen(
                 onTap = { pickPhoneTree.launch(null) },
                 background = OrangeGradient,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                corner = 14.dp,
+                corner = 16.dp,
             ) {
                 Text(
                     "Browse phone folders",
@@ -362,7 +362,7 @@ fun SettingsScreen(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                         tapHaptic(view, haptics)
                         onFeedback()
@@ -420,7 +420,7 @@ fun SettingsScreen(
                 },
                 background = OrangeGradient,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                corner = 14.dp,
+                corner = 16.dp,
                 enabled = !checking,
             ) {
                 Text(
@@ -540,7 +540,7 @@ fun SourceRow(label: String, value: String, hapticsOn: Boolean, onLabelClick: ()
             onTap = onLabelClick,
             background = PillGradient,
             modifier = Modifier.width(128.dp).height((130f / 3f).dp),
-            corner = 15.dp,
+            corner = 16.dp,
             hapticsOn = hapticsOn,
         ) {
             Text(label, color = OnOrange, fontSize = 16.4.sp, fontWeight = FontWeight.SemiBold)
@@ -565,7 +565,7 @@ fun ChoiceRow(options: List<Pair<Int, String>>, selected: Int, haptics: Boolean,
                 onTap = { onPick(value) },
                 background = if (isSel) SegmentOnGradient else CardGradient,
                 modifier = Modifier.weight(1f).height((130f / 3f).dp),
-                corner = (40f / 3f).dp,
+                corner = 16.dp,
                 hapticsOn = haptics,
             ) {
                 Text(
