@@ -161,7 +161,7 @@ class AutoSetupCheckTest {
     }
 
     @Test
-    fun nothingConfiguredIsRefusedNotGreen() {
+    fun nothingConfiguredIsIncompleteNotGreenAndNotRefused() {
         val store = freshStore()
         val vlcHits = AtomicInteger(0)
         val helper = helperServer(configured = false, pending = false)
@@ -169,7 +169,7 @@ class AutoSetupCheckTest {
         try {
             store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = vlc.port
             ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "pw-1")
-            assertEquals(AutoSetupCheck.Outcome.REFUSED, AutoSetupCheck.run(store))
+            assertEquals(AutoSetupCheck.Outcome.INCOMPLETE, AutoSetupCheck.run(store))
             assertEquals(0, vlcHits.get()) // no probe: the PC says nothing is set up
         } finally { helper.stop(); vlc.stop() }
     }
@@ -184,13 +184,13 @@ class AutoSetupCheckTest {
     }
 
     @Test
-    fun badTokenIsRefused() {
+    fun badTokenIsBrokenPairing() {
         val store = freshStore()
         val helper = FakeServer(tls = true) { _, _, _, _ -> 401 to """{"error":"bad token"}""" }.start()
         try {
             store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
             ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "pw-1")
-            assertEquals(AutoSetupCheck.Outcome.REFUSED, AutoSetupCheck.run(store))
+            assertEquals(AutoSetupCheck.Outcome.BROKEN_PAIRING, AutoSetupCheck.run(store))
         } finally { helper.stop() }
     }
 }
