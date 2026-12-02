@@ -61,6 +61,9 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     val root = remote.store.moviesPath.trim()
     var path by remember { mutableStateOf(root) }
     var items by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
+    // The last good PC listing (rows + path): switching back to the PC tab shows THESE while
+    // the fresh load runs, instead of a full-screen "Loading...".
+    var pcCache by remember { mutableStateOf<Pair<List<BrowseItem>, String>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     // Orders loader results: a superseded load must not write items/path/loading/error (see LoadGate).
@@ -299,6 +302,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 if (!gate.successCurrent("vlc", g, raw)) return@launch
                 listedVlc = listedSnap
                 show(raw, dir, false, restore)
+                pcCache = items to path
             } catch (e: Exception) {
                 if (!gate.isCurrent(g)) return@launch
                 loading = false
@@ -327,6 +331,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                     BrowseItem(name = name, isDir = dir, path = if (rel.isEmpty()) name else "$rel\\$name", uri = "", sizeBytes = 0L)
                 }
                 show(rows, rel, rel.isEmpty(), restore)
+                pcCache = items to path
             } catch (e: Exception) {
                 if (!gate.isCurrent(g)) return@launch
                 // Self-heal once: the PC may have lost or never received the folder. If the
@@ -412,6 +417,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 show(rows.map { (name, dir) ->
                     BrowseItem(name = name, isDir = dir, path = if (rel.isEmpty()) name else "$rel\\$name", uri = "", sizeBytes = 0L)
                 }, rel, atRootZ, restore)
+                pcCache = items to path
             } catch (e: Exception) {
                 if (!gate.isCurrent(g)) return@launch
                 loading = false
@@ -469,9 +475,14 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         if (origin == o) return
         origin = o
         error = null
+        // Every tab switch starts the folder list at the top.
+        scope.launch { listState.scrollToItem(0) }
         if (o == Origin.PHONE) loadPhone() else {
-            // The other origin's rows must not stay on screen while the PC list loads or when the PC can't answer (disconnected).
-            items = emptyList()
+            // Show the last good PC listing while the fresh one loads (never the other
+            // tab's rows); only a first-ever PC load falls back to the Loading row.
+            val cached = pcCache
+            if (cached != null) { items = cached.first; path = cached.second }
+            else items = emptyList()
             loading = true
             load(path)
         }
@@ -643,27 +654,8 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             }
             Spacer(Modifier.height(10.dp))
         }
-        // Root breadcrumb: only rendered when there is a path to show, so the root
-        // view has no blank gap under the header.
-        val crumbs = prettyPath(path)
-        if (origin == Origin.PC && crumbs.isNotBlank()) {
-            Text(
-                crumbs,
-                color = Muted, fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-        // The PC origin's breadcrumb is the single one above (as in BingeMote); the Phone origin shows its own folder.
-        if (origin == Origin.PHONE) {
-            Text(
-                phoneFolderDisplay(remote.store.moviesPhoneTreeUri) + phoneStack.joinToString("") { " › " + it.second },
-                color = Muted, fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-        // Origin selector: orange = active origin (dark text), muted = inactive.
+        // Origin selector, pinned at the very top: orange = active origin (dark text),
+        // muted = inactive. It never moves, whichever tab is showing.
         Row(
             Modifier
                 .fillMaxWidth()
@@ -688,6 +680,19 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         }
         Spacer(Modifier.height(10.dp))
 
+        // Folder path line, BELOW the toggle and shown in BOTH tabs. Always rendered -
+        // a blank path reserves the same one-line height - so the list below never moves.
+        val pathLine = if (origin == Origin.PHONE)
+            phoneFolderDisplay(remote.store.moviesPhoneTreeUri) + phoneStack.joinToString("") { " › " + it.second }
+        else prettyPath(path)
+        Text(
+            pathLine.ifBlank { " " },
+            color = Muted, fontSize = 13.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -698,7 +703,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 // While the banner says the PC is gone, the list area stays quiet: no spinner,
                 // no error card, no wrong "No videos" - just the last list if there is one.
                 origin == Origin.PC && lost && items.isEmpty() -> item { Spacer(Modifier.height(1.dp)) }
-                loading && (!lost || origin == Origin.PHONE) -> item { ListMessage("Loading\u2026", loading = true) }
+                loading && items.isEmpty() && (!lost || origin == Origin.PHONE) -> item { ListMessage("Loading\u2026", loading = true) }
                 error != null && (!lost || origin == Origin.PHONE) -> item {
                     if (origin == Origin.PHONE && phoneTree() == null)
                         ListMessage(error!!, isError = true, actionLabel = "Pick folder", onAction = { pickTree.launch(DebugRig.pickerInitialUri) })

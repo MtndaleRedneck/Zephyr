@@ -168,7 +168,24 @@ internal sealed class HttpServer : IDisposable
                 // a network error must never become a green Done on the phone by itself.
                 case "/vlc/setup-status":
                     if (!Authorized(req)) { Reply(res, 401, "{\"error\":\"bad token\"}"); return; }
-                    Reply(res, 200, JsonSerializer.Serialize(new { configured = VlcSetup.Configured, pending = VlcSetup.Pending }));
+                    {
+                        // Verified VLC auth state, probed only when the file holds a complete setup
+                        // with nothing owed. "stale" means the running VLC just refused the very
+                        // password the file holds - a verified fact, not a guess: that VLC read its
+                        // settings before this write and loads them on its next start. "closed"
+                        // means no VLC answered on loopback. Never asserted without the probe.
+                        string vlcAuth = "unprobed";
+                        if (VlcSetup.Configured && !VlcSetup.Pending)
+                        {
+                            var (pport, ppw) = VlcLoopbackTarget();
+                            if (ppw.Length != 0)
+                            {
+                                int code = await VlcRelay.ProbeAuth(pport, ppw);
+                                vlcAuth = code == 200 ? "ok" : code == 401 ? "stale" : "closed";
+                            }
+                        }
+                        Reply(res, 200, JsonSerializer.Serialize(new { configured = VlcSetup.Configured, pending = VlcSetup.Pending, vlcAuth }));
+                    }
                     return;
 
                 // The one-shot adoption fetch: a paired phone that lost its copy of the VLC

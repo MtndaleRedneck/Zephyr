@@ -11,7 +11,9 @@ object AutoSetupCheck {
         OK,              // VLC answered with the password: remote control works now
         OK_DEFERRED,     // the PC has a vlcrc write waiting: control starts when VLC reopens
         OK_NOT_OPEN,     // the PC attests the settings are written but VLC is closed: control starts when it opens
-        REFUSED,         // VLC refused after the one allowed heal, or the PC says nothing is configured
+        REFUSED,         // VERIFIED refusal: the PC probed the running VLC and it rejected the very password the vlcrc holds (a restart loads it)
+        INCOMPLETE,      // the PC attests setup never finished (nothing configured, nothing owed) or the phone's half is missing and cannot be healed: retry setup, never a "VLC refused" claim
+        BROKEN_PAIRING,  // the PC rejected the pairing token itself: re-pair
         PC_UNREACHABLE,  // the PC itself did not answer: retry
     }
 
@@ -21,15 +23,25 @@ object AutoSetupCheck {
         val attest = try {
             HelperClient.vlcSetupStatus(firstSnap.endpoint.host, firstSnap.endpoint.port, firstSnap.endpoint.token)
         } catch (e: HelperClient.BadToken) {
-            return Outcome.REFUSED // the pairing itself is broken: re-pair
+            return Outcome.BROKEN_PAIRING // the pairing itself is broken: re-pair
         } catch (e: Exception) {
             return Outcome.PC_UNREACHABLE
         }
         // A write waits for VLC to close. Don't probe VLC: the running copy still has its
         // old settings, so a refusal there is expected and means nothing yet.
         if (attest.pending) return Outcome.OK_DEFERRED
-        // The PC says nothing is set up at all: never call that done.
-        if (!attest.configured) return Outcome.REFUSED
+        // The PC says nothing is set up at all: never call that done, and never call it a
+        // refusal - VLC was never asked. Setup did not finish on the PC.
+        if (!attest.configured) return Outcome.INCOMPLETE
+        // The helper's VERIFIED probe of the running VLC, when it has one: the probe used the
+        // very password the vlcrc holds, so "stale" is a proven refusal by a VLC that read its
+        // settings before they were written (a restart loads them). Only this may be REFUSED.
+        when (attest.vlcAuth) {
+            "ok" -> return Outcome.OK
+            "closed" -> return Outcome.OK_NOT_OPEN
+            "stale" -> return Outcome.REFUSED
+        }
+        // Older helper without the verified probe: keep the phone-side probe below.
         // The PC under test is the one the setup check started with (its pairing token). A re-pair elsewhere during the heal aborts the check
         // instead of probing a different PC with the new credentials.
         return try {
