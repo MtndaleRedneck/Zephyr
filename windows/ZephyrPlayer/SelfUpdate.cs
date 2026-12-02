@@ -89,9 +89,9 @@ namespace ZephyrPlayer
                         if (total > 0) progress?.Report((int)(got * 100 / total));
                     }
                 }
+                var hashWatch = System.Diagnostics.Stopwatch.StartNew();
                 {
                     TimingLog("Update " + version + ": downloaded " + (new FileInfo(dest).Length / 1024 / 1024) + " MB in " + (int)watch.Elapsed.TotalSeconds + " s.");
-                    var hashWatch = System.Diagnostics.Stopwatch.StartNew();
                     string hex;
                     using (var sha = SHA256.Create())
                     {
