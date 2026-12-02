@@ -283,8 +283,8 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             var bound: StreamCoordinator.Bound? = null
             try {
                 val receiver = StreamTarget.capture(remote.store)   // locked pairing read stays off Main; same failure message via the catch below
-                serviceStarted = true
                 bound = StreamCoordinator.bind(context)
+                serviceStarted = true
                 try {
                     val movieUri = Uri.parse(item.uri)
                     val (url, subs) = StreamCoordinator.handoff(bound, movieUri, item.name, phoneSubs[item.uri] ?: emptyList())
