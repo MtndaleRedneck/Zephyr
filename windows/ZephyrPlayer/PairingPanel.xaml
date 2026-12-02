@@ -86,8 +86,12 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0"><TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}" FontSize="14"/><TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedBrush}" FontSize="12"/><TextBlock Text="{Binding Paired}" Foreground="{StaticResource MutedBrush}" FontSize="12"/></StackPanel>
-                                <Button Grid.Column="1" Style="{StaticResource LinkButton}" Content="Forget" FontSize="12"
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Style="{StaticResource LinkButton}" Content="New code" FontSize="12" Margin="0,0,10,0" Visibility="{Binding NewCodeVisibility}"
+                                        Tag="{Binding Token}" Click="OnNewCodeForPhone" AutomationProperties.AutomationId="{Binding NewCodeId}" AutomationProperties.Name="{Binding NewCodeName}"/>
+                                <Button Style="{StaticResource LinkButton}" Content="Forget" FontSize="12"
                                         Tag="{Binding Token}" Click="OnRemovePhone" AutomationProperties.AutomationId="{Binding ForgetId}" AutomationProperties.Name="{Binding ForgetName}"/>
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

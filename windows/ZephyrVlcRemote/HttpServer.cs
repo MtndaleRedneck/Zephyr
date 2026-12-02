@@ -450,6 +450,7 @@ internal sealed class HttpServer : IDisposable
             var name = Program.PendingPhoneName;
             Program.PairCode = null;
             Program.PendingPhoneName = null;
+            Program.PendingReplaceToken = null;
             return name;
         }
     }
@@ -463,6 +464,7 @@ internal sealed class HttpServer : IDisposable
             if (nowUtc - Program.PairCodeIssuedUtc < Program.PairSessionLifetime) return false;
             Program.PairCode = null;
             Program.PendingPhoneName = null;
+            Program.PendingReplaceToken = null;
             Program.Log("Pairing session closed after 10 minutes.");
             return true;
         }

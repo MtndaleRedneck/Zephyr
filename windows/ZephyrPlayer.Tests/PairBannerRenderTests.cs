@@ -371,7 +371,7 @@ namespace ZephyrPlayer.Tests
         {
             var now = new DateTime(2026, 10, 31, 15, 0, 0, DateTimeKind.Local);
             Assert.Equal("Connected now", PairingPanel.PhoneStatus(true, null, now));
-            Assert.Equal("Not connected yet. If it can't connect, pair it again.", PairingPanel.PhoneStatus(false, null, now));
+            Assert.Equal("", PairingPanel.PhoneStatus(false, null, now)); // never connected: the card shows a New code button instead of a status line
             Assert.StartsWith("Last seen today, ", PairingPanel.PhoneStatus(false, now.AddHours(-2).ToUniversalTime(), now));
             Assert.Equal("Last seen yesterday", PairingPanel.PhoneStatus(false, now.AddDays(-1).ToUniversalTime(), now));
             Assert.StartsWith("Last seen Oct", PairingPanel.PhoneStatus(false, now.AddDays(-5).ToUniversalTime(), now));
