@@ -28,31 +28,35 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Unit, onPairAgain: () -> Unit) {
     val store = remote.store
-    val unreachable = !remote.pcReachable
+    val zephyr = remote.shownSource == Source.ZEPHYR
+    val paired = remote.pairedForSelected()
+    val unreachable = if (zephyr) remote.unreachable else !remote.pcReachable
+    val connected = paired && !unreachable
     Column(Modifier.fillMaxSize().background(Bg).verticalScroll(scrollState).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         ScreenHeader("Your PC", edge = 0.dp, matchHomeRow = true, onBack = onBack)
         Spacer(Modifier.height(6.dp))
         BackHandler { onBack() }
 
         SettingsSection("") {
-            Text(store.pcName.ifBlank { "Your PC" }, color = TextC, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text((if (zephyr) "Zephyr PC" else store.pcName.ifBlank { "Your PC" }), color = TextC, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (unreachable) ErrorRed else Color(0xFF4CAF50)),
+                        .background(if (connected) Color(0xFF4CAF50) else ErrorRed),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (unreachable) "Can't reach your PC" else "Connected",
+                    if (!paired) "Not connected yet" else if (unreachable) "Can't reach your PC" else "Connected",
                     color = TextC, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 )
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                if (unreachable) "Attempting to reconnect in the background"
+                if (!paired) "This phone isn't paired with this PC. Pair it to connect."
+                else if (unreachable) "Attempting to reconnect in the background"
                 else "Everything is set up. Nothing to do here.",
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
             )
@@ -67,11 +71,12 @@ fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Un
                     .border(0.7.dp, Orange, RoundedCornerShape(14.dp)),
                 corner = 14.dp,
             ) {
-                Text("Pair again", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (paired) "Pair again" else "Pair", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Only needed for a new phone, or if this phone was removed on the PC.",
+                if (paired) "Only needed for a new phone, or if this phone was removed on the PC."
+                else "Enter the code your PC shows to connect this phone.",
                 color = Muted, fontSize = 12.sp, lineHeight = 16.sp,
             )
         }

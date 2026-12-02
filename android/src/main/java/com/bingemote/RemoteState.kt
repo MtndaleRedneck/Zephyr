@@ -206,6 +206,7 @@ class RemoteState(
     fun selectSource(source: Source) {
         if (store.selectedSource == source) return
         store.selectedSource = source
+        shownSource = source
         MediaControls.sync(app, store)
         status = null; winVolume = null; pickedSubtitle = null
         // Helper-only subtitle work must not outlive the source it belonged to.
@@ -361,11 +362,14 @@ class RemoteState(
 
     init { refreshPairing() } // once at creation; then per poll + after pair/clear
     init { scope.launch(ioDispatcher) { try { startup?.join(); store.helperVlcSnapshot() } catch (e: Exception) { } } }   // first publication of the pairing tuple, off Main
+    /** The selected source as Compose state: the header selector, the pill and the unpaired banner all read this one value, so they can never name different sources. */
+    var shownSource by mutableStateOf(store.selectedSource); private set
     fun refreshPairing() {
+        shownSource = store.selectedSource
         zephyrPaired = store.isPaired(Source.ZEPHYR) || (BuildConfig.DEBUG && debugForceZephyrPaired)
         vlcPaired = store.isPaired(Source.VLC) || (BuildConfig.DEBUG && debugForcePaired)
     }
-    fun pairedForSelected(): Boolean = if (store.selectedSource == Source.ZEPHYR) zephyrPaired else vlcPaired
+    fun pairedForSelected(): Boolean = if (shownSource == Source.ZEPHYR) zephyrPaired else vlcPaired
 
     /** True while the stored pairing is still the PC this poll targeted (token identity; a move keeps it). Plain local read, no suspension. */
     private fun samePollPc(snap: Store.HelperVlcSnapshot) = snap.samePc(store.pairingPeek())   // null peek (unloaded or a writer in flight) = not current: the outcome is dropped, never counted

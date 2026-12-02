@@ -21,6 +21,12 @@ class RefinementsUiTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .putExtra("screen", screen).putExtra("pcdemo", "true").putExtra("statuscase", "cur-g"))
     }
+    @Test fun yourPcUnpairedIsHonest() {
+        Store(ctx).helperToken = ""
+        launch("yourpc")
+        assertNotNull("unpaired Your PC must say not connected", device.wait(Until.findObject(By.text("Not connected yet")), 30000))
+        assertTrue(!device.hasObject(By.text("Everything is set up. Nothing to do here.")))
+    }
     @Test fun yourPcCaptionAndPairButtonFit() {
         // Model an existing paired install, not the prior test's empty token.
         Store(ctx).helperToken = "fixture-paired-token"
