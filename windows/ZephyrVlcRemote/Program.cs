@@ -344,7 +344,7 @@ internal static class Program
                     // them for this copy's path (round-12). It was not closed, and its
                     // own next start re-checks and offers to set up.
                     NoteDialog.Show(null,
-                        "Setup did not finish, so the phone cannot reach this copy yet. The copy that was already running was not closed. If the phone loses it, open it again - it will check its setup and offer to fix it.");
+                        "Setup did not finish, so your phone may not find this PC. The copy that was already running is still open. If your phone loses it, reopen Zephyr VLC Remote, click Continue, then click Yes when Windows asks.");
                     return 0;
                 }
             }
@@ -418,7 +418,7 @@ internal static class Program
                 // The elevation reported success but the re-check disagrees: say so in
                 // plain words instead of vanishing silently (round-8 N-2).
                 NoteDialog.Show(null,
-                    "Setup did not finish, so the phone cannot reach this PC yet. Zephyr VLC Remote will now close and offer to set up again next time you open it.");
+                    "Setup did not finish, so your phone can't find this PC yet. Reopen Zephyr VLC Remote, click Continue, then click Yes when Windows asks.");
                 return 0;
             }
         }
