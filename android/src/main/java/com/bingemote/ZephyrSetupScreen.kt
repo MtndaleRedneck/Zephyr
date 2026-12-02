@@ -35,7 +35,8 @@ fun ZephyrSetupScreen(
     val store = remote.store
     val scope = rememberCoroutineScope()
     // Re-entering with a saved pairing opens on the pair step, which offers to continue with it.
-    val entryStep = remember { if (initialStep > 0) initialStep else if (store.zephyrTarget() == null) 1 else 2 }
+    // Same as the VLC pairing: open straight on "Find your PC" and the code card, no instruction page first.
+    val entryStep = remember { if (initialStep > 0) initialStep else 2 }
     var step by remember { mutableStateOf(entryStep) }
     // Same shape as the BingeMote setup: a PC is chosen from Find my PC or a typed address, and only then does the code card appear.
     var manualHost by remember { mutableStateOf("") }
@@ -142,17 +143,7 @@ fun ZephyrSetupScreen(
         }
         Spacer(Modifier.height(18.dp))
 
-        if (step == 1) {
-            SetupCard {
-                Text("1. Install and open the Zephyr Player on your PC.", color = TextC, fontSize = 14.sp, lineHeight = 20.sp)
-                Spacer(Modifier.height(10.dp))
-                Text("2. Open Zephyr Player (it sits in the tray by the clock), type a name under Pair new phone, and tap Pair. It shows a code for the next step.", color = TextC, fontSize = 14.sp, lineHeight = 20.sp)
-                Spacer(Modifier.height(10.dp))
-                Text("3. Keep this phone and the PC on the same Wi-Fi.", color = TextC, fontSize = 14.sp, lineHeight = 20.sp)
-            }
-            Spacer(Modifier.height(18.dp))
-            OrangeButton("Zephyr Player is open") { step = 2 }
-        } else {
+        run {
             SetupCard {
                 Text("Find your PC", color = TextC, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
