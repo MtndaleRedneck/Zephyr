@@ -95,6 +95,28 @@ class StreamServiceLifecycleTest {
         }
     }
 
+    /** A successful attempt awaiting its first fetch keeps the service alive through a later failed tap; it expires on its own. */
+    @Test fun failedStartKeepsAServiceAwaitingItsFirstFetch() {
+        WifiReadiness.require(context)
+        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        assertTrue("service still running before the test", waitUntil(8000) { !serviceRunning() })
+        val bound = runBlocking { StreamCoordinator.bind(context) }
+        try {
+            assertFalse("not armed before a successful attempt", bound.server.awaitingFirstFetch)
+            bound.server.armAwaitingFirstFetch()
+            assertTrue("armed after a successful attempt", bound.server.awaitingFirstFetch)
+            StreamCoordinator.stopAfterFailedStart(context, bound)
+            Thread.sleep(1500)
+            assertTrue("a service awaiting its first fetch must keep running", serviceRunning())
+            bound.server.awaitingFirstFetchUntil = System.currentTimeMillis() - 1
+            assertFalse("the window expires on its own", bound.server.awaitingFirstFetch)
+        } finally {
+            StreamCoordinator.release(context, bound)
+            context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+            assertTrue("service still running after Stop", waitUntil(10000) { !serviceRunning() })
+        }
+    }
+
     /** The streaming notification uses the branded status icon, not the platform placeholder. */
     @Test fun streamNotificationUsesBrandedStatusIcon() {
         val id = context.resources.getIdentifier("ic_stat_bingemote", "drawable", context.packageName)

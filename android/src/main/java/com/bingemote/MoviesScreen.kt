@@ -289,6 +289,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                     val movieUri = Uri.parse(item.uri)
                     val (url, subs) = StreamCoordinator.handoff(bound, movieUri, item.name, phoneSubs[item.uri] ?: emptyList())
                     StreamTarget.play(receiver, url, subs)
+                    bound.server.armAwaitingFirstFetch()   // whole attempt succeeded: keep the service until the player's first fetch (or 30 s)
                 } finally {
                     StreamCoordinator.release(context, bound)
                 }

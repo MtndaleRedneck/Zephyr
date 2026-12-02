@@ -94,7 +94,7 @@ object StreamCoordinator {
      *  notification outlives it. An earlier real stream is never cut off: a bound server that already served, or has an open
      *  stream, keeps running. Call after [release] so the stop is not held back by this tap's own binding. */
     fun stopAfterFailedStart(context: Context, bound: Bound?) {
-        if (bound != null && (bound.server.servedAny || bound.server.openStreams.get() > 0)) return
+        if (bound != null && (bound.server.servedAny || bound.server.openStreams.get() > 0 || bound.server.awaitingFirstFetch)) return
         val app = context.applicationContext
         app.stopService(Intent(app, StreamService::class.java))
     }
