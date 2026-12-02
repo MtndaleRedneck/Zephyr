@@ -24,7 +24,7 @@ internal static class DialogCapture
         Stage("run start");
         using var owner = new Form { Text = "Dialog test owner", Location = new Point(0, 0), StartPosition = FormStartPosition.Manual };
         owner.Show();
-        Capture("confirm", () => ConfirmDialog.Ask(owner, "Remove Test phone? It stops controlling this PC right away. You can pair it again any time with a new code.", "Remove"));
+        Capture("confirm", () => ConfirmDialog.Ask(owner, "Remove Test phone? It stops controlling this PC right away.", "Remove"));
         Capture("note", () => NoteDialog.Show(owner, "Setup is complete."));
         CheckKey("enter", "{ENTER}");
         CheckKey("escape", "{ESC}");

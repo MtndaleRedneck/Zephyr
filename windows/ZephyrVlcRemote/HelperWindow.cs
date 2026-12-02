@@ -702,9 +702,7 @@ internal sealed class HelperWindow : Form
         try
         {
             if (!ConfirmDialog.Ask(this,
-                    "Remove " + ph.Name + "? It stops controlling this PC through Zephyr VLC Remote right away. " +
-                    "One thing stays: VLC's own remote (port 8080) uses one shared password, so this phone could still reach VLC directly until the VLC password changes. " +
-                    "You can pair the phone again any time with a new code.",
+                    "Remove " + ph.Name + "? It stops controlling this PC right away.",
                     "Remove")) return;
             // Generated BEFORE the lock; the removal and the rotation persist as ONE transaction:
             // a refused save rolls both back and nothing changed.
@@ -744,9 +742,7 @@ internal sealed class HelperWindow : Form
         {
             if (Program.PhonesCount == 0) return;
             if (!ConfirmDialog.Ask(this,
-                    "Remove all phones? Every phone stops controlling this PC through Zephyr VLC Remote right away. " +
-                    "One thing stays: VLC's own remote (port 8080) uses one shared password, so a phone could still reach VLC directly until the VLC password changes. " +
-                    "Pair them again with new codes.",
+                    "Remove all phones? They stop controlling this PC right away.",
                     "Remove all")) return;
             var newPassword = VlcSetup.GeneratePassword();
             var (ok, gen) = await Task.Run(() => Program.RemovePhonesAndRotatePersist(all => all, newPassword));
