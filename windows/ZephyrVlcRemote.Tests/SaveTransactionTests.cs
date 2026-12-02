@@ -101,4 +101,25 @@ public class SaveTransactionTests : IDisposable
         // The preserved file is byte-identical: a torn store is never overwritten.
         Assert.Equal(before, File.ReadAllBytes(Program.ConfigPath));
     }
+
+    [Fact]
+    public void NewCodeReplacesTheNeverConnectedEntryEvenWithADefaultName()
+    {
+        Program.AddPhoneAndPersist("tok-old", "Phone 2");
+        Program.AddPhoneAndPersist("tok-other", "Other phone");
+        Program.PendingReplaceToken = "tok-old";
+        Program.AddPhoneAndPersist("tok-new", "Phone 2");
+        Assert.Equal(new[] { "tok-new", "tok-other" }, TokensOnDisk().OrderBy(t => t, StringComparer.Ordinal).ToArray());
+        Assert.Null(Program.PendingReplaceToken);
+    }
+
+    [Fact]
+    public void NewCodeNeverReplacesAPhoneThatHasConnected()
+    {
+        Program.AddPhoneAndPersist("tok-seen", "Phone 3");
+        lock (Program.PhonesLock) { Program.Phones.Single(p => p.Token == "tok-seen").LastSeenUtc = DateTime.UtcNow.AddMinutes(-5); }
+        Program.PendingReplaceToken = "tok-seen";
+        Program.AddPhoneAndPersist("tok-new", "Phone 3");
+        Assert.Equal(new[] { "tok-new", "tok-seen" }, TokensOnDisk().OrderBy(t => t, StringComparer.Ordinal).ToArray());
+    }
 }

@@ -651,11 +651,12 @@ internal sealed class HelperWindow : Form
             };
             var removeFont = new Font("Segoe UI", 8.5f);
             var removeW = FitWidth("Remove", removeFont, 64);
+            var newCodeW = FitWidth("New code", removeFont, 72);
             var name = new Label
             {
-                Text = ph.Name + (ph.LastSeenUtc == null ? "  (not connected yet)" : ""),
+                Text = ph.Name,
                 AutoEllipsis = true, AutoSize = false,
-                Left = 14, Width = rowWidth - 14 - removeW - 10 - 10,
+                Left = 14, Width = rowWidth - 14 - removeW - 10 - 10 - (ph.LastSeenUtc == null ? newCodeW + 8 : 0),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("Segoe UI", 10.5f),
                 ForeColor = text, BackColor = card,
@@ -670,6 +671,16 @@ internal sealed class HelperWindow : Form
             var phone = ph;
             remove.Click += (_, _) => RemovePhone(phone);
             row.Controls.Add(name);
+            if (ph.LastSeenUtc == null)
+            {
+                var newCode = new ReadableButton
+                {
+                    Text = "New code", Width = newCodeW, Height = 30, Left = rowWidth - removeW - 10 - 8 - newCodeW,
+                    Font = removeFont, BackColor = btnBg, ForeColor = text,
+                };
+                newCode.Click += (_, _) => NewCodeFor(phone);
+                row.Controls.Add(newCode);
+            }
             row.Controls.Add(remove);
             CenterChildrenVertically(row);
             _phoneList.Controls.Add(row);
@@ -817,12 +828,33 @@ internal sealed class HelperWindow : Form
         lock (HttpServer.PairLock)
         {
             Program.PendingPhoneName = name;
+            Program.PendingReplaceToken = null;
             Program.PairCode = Program.NewPairCode();
             Program.PairCodeIssuedUtc = DateTime.UtcNow;
             Program.PairFailures = 0;
         }
         _nameBox.Clear();
         Program.Log("Pairing code created for \"" + name + "\".");
+        TickStatus();
+    }
+
+    /// <summary>A paired phone that never connected: one tap gives a fresh code for that same entry. The old entry is replaced when the phone enters the code. No remove and re-pair from scratch.</summary>
+    private void NewCodeFor(Program.PairedPhone ph)
+    {
+        if (Program.StoreBroken)
+        {
+            NoteDialog.Show(this, "The saved pairing data on this PC " + Program.StoreBrokenReason + ", so Zephyr VLC Remote will not pair a phone until that is sorted out. Nothing was changed.");
+            return;
+        }
+        lock (HttpServer.PairLock)
+        {
+            Program.PendingPhoneName = ph.Name;
+            Program.PendingReplaceToken = ph.Token;
+            Program.PairCode = Program.NewPairCode();
+            Program.PairCodeIssuedUtc = DateTime.UtcNow;
+            Program.PairFailures = 0;
+        }
+        Program.Log("New pairing code created for \"" + ph.Name + "\".");
         TickStatus();
     }
 

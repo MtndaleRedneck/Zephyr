@@ -192,6 +192,9 @@ namespace ZephyrPlayer
                 Paired = e.PairedAt is DateTime date ? "Paired " + date.ToLocalTime().ToString("d") : "Previously paired",
                 ForgetId = "Forget:" + e.Name,
                 ForgetName = "Forget " + e.Name,
+                NewCodeVisibility = _store.LastSeen(e.Token) == null ? Visibility.Visible : Visibility.Collapsed,
+                NewCodeId = "NewCode:" + e.Name,
+                NewCodeName = "New code for " + e.Name,
             }).ToList();
             // The panel's tick refreshes every second; replacing an unchanged list rebuilt every card each second, so UI
             // Automation (screen readers, CI's card lookups) kept losing the Forget buttons mid-lookup. Only swap the
@@ -210,14 +213,17 @@ namespace ZephyrPlayer
             public string Paired { get; init; } = "";
             public string ForgetId { get; init; } = "";
             public string ForgetName { get; init; } = "";
-            internal string Key => string.Join("\u0001", Name, Token, Detail, Paired);
+            public Visibility NewCodeVisibility { get; init; } = Visibility.Collapsed;
+            public string NewCodeId { get; init; } = "";
+            public string NewCodeName { get; init; } = "";
+            internal string Key => string.Join("\u0001", Name, Token, Detail, Paired, NewCodeVisibility);
         }
 
         /// <summary>"Connected now", "Last seen today, 3:41 PM", "Last seen yesterday", "Last seen Oct 28", or "Not connected this session".</summary>
         internal static string PhoneStatus(bool connected, DateTime? lastSeenUtc, DateTime nowLocal)
         {
             if (connected) return "Connected now";
-            if (lastSeenUtc is not DateTime seen) return "Not connected yet. If it can't connect, pair it again.";
+            if (lastSeenUtc is not DateTime seen) return ""; // a phone that has not connected shows a "New code" button instead of a status line
             var local = seen.ToLocalTime();
             if (local.Date == nowLocal.Date) return "Last seen today, " + local.ToString("t");
             if (local.Date == nowLocal.Date.AddDays(-1)) return "Last seen yesterday";
@@ -271,6 +277,21 @@ namespace ZephyrPlayer
             if(!SuppressDialogsForTest&&!FirewallSetup.Confirm(Window.GetWindow(this),"Reset all saved pairings? Every paired phone will be removed and must pair again. The unreadable file will be kept privately for recovery.","Reset pairings","Reset","Cancel"))return;
             try{_store.ResetUnreadablePairings();PairButton.IsEnabled=true;RefreshPhones();RefreshStatus();}
             catch{StatusText.Text="Pairings could not be reset. Nothing was changed; try closing and reopening the Player.";}
+        }
+
+        /// <summary>A paired phone that never connected: one tap gives a fresh code under the same name, which replaces the old entry when the phone enters it.</summary>
+        private void OnNewCodeForPhone(object sender, RoutedEventArgs e)
+        {
+            if (_store.IsBroken) return;
+            if (sender is not Button b || b.Tag is not string token) return;
+            var entry = _store.Entries().FirstOrDefault(x => x.Token == token);
+            if (entry == null) return;
+            if (!_codeShowing || !_gate.HasActiveCode || _gate.Locked)
+            {
+                PhoneNameBox.Text = entry.Name;
+                Mint(userStarted: true);
+            }
+            ShowCode();
         }
 
         private void OnRemovePhone(object sender, RoutedEventArgs e)

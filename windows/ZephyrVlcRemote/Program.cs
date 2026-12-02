@@ -125,6 +125,8 @@ internal static class Program
     internal static int PhonesCount { get { lock (PhonesLock) { return Phones.Count; } } }
     /// <summary>The name typed for the phone that is about to pair; consumed by a successful pairing.</summary>
     internal static string? PendingPhoneName;
+    /// <summary>Set by a paired phone's "New code" button: the entry of that phone (never connected) is replaced when the new pairing lands, whatever its name. Cleared by every other pairing start and when used.</summary>
+    internal static volatile string? PendingReplaceToken;
     /// <summary>The window re-reads the phone list on the UI thread when this fires (any thread).</summary>
     internal static Action? PhonesChanged;
     /// <summary>Unused retained round-trip data: Wi-Fi names from an earlier build's removed prompt. Kept so existing config files load and save unchanged; nothing in the UI reads it.</summary>
@@ -847,6 +849,7 @@ internal static class Program
         {
             var phone = new PairedPhone { Token = token, Name = "" };
             PairedPhone[] replaced;
+            string? replaceToken;
             lock (PhonesLock)
             {
                 phone.Name = string.IsNullOrWhiteSpace(name) ? "Phone " + (Phones.Count + 1) : name!.Trim();
@@ -856,11 +859,14 @@ internal static class Program
                 replaced = IsDefaultPhoneName(phone.Name) ? new PairedPhone[0]
                     : Phones.Where(p => p.Name.Trim().Equals(phone.Name, StringComparison.OrdinalIgnoreCase)
                                         && !(p.LastSeenUtc is DateTime seen && DateTime.UtcNow - seen < TimeSpan.FromSeconds(15))).ToArray();
+                replaceToken = PendingReplaceToken; PendingReplaceToken = null;
+                if (replaceToken != null)
+                    replaced = replaced.Concat(Phones.Where(p => p.Token == replaceToken && p.LastSeenUtc == null && !replaced.Contains(p))).ToArray();
                 foreach (var r in replaced) Phones.Remove(r);
                 Phones.Add(phone);
             }
             try { SaveConfig(); }
-            catch { lock (PhonesLock) { Phones.Remove(phone); foreach (var r in replaced) Phones.Add(r); } throw; }
+            catch { lock (PhonesLock) { Phones.Remove(phone); foreach (var r in replaced) Phones.Add(r); } PendingReplaceToken = replaceToken; throw; }
         }
     }
 
