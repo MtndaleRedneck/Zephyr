@@ -354,6 +354,8 @@ class RemoteState(
     // S13: pairing state as Compose state. The keystore-backed token decrypt used to
     // run inside composition (MainScreen pill + hero) several times a second on the
     // main thread; now it refreshes once per poll and right after pair/clear flows.
+    /** The selected source as Compose state: the header selector, the pill and the unpaired banner all read this one value, so they can never name different sources. */
+    var shownSource by mutableStateOf(store.selectedSource); private set
     var zephyrPaired by mutableStateOf(false); private set
     var vlcPaired by mutableStateOf(false); private set
     /** Screenshot-rig only: render the VLC source as paired without a real pairing. Never set outside the rig. */
@@ -362,8 +364,6 @@ class RemoteState(
 
     init { refreshPairing() } // once at creation; then per poll + after pair/clear
     init { scope.launch(ioDispatcher) { try { startup?.join(); store.helperVlcSnapshot() } catch (e: Exception) { } } }   // first publication of the pairing tuple, off Main
-    /** The selected source as Compose state: the header selector, the pill and the unpaired banner all read this one value, so they can never name different sources. */
-    var shownSource by mutableStateOf(store.selectedSource); private set
     fun refreshPairing() {
         shownSource = store.selectedSource
         zephyrPaired = store.isPaired(Source.ZEPHYR) || (BuildConfig.DEBUG && debugForceZephyrPaired)
