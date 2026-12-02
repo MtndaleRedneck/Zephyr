@@ -70,7 +70,7 @@ fun MainScreen(
         Column(Modifier.fillMaxSize()) {
             TopBar(
                 source = { SourceSelector(remote) },
-                pill = { StatusPill(paired = remote.pairedForSelected(), connected = if (remote.store.selectedSource == Source.ZEPHYR) !remote.unreachable else remote.pcReachable) },
+                pill = { StatusPill(paired = remote.pairedForSelected(), connected = if (remote.shownSource == Source.ZEPHYR) !remote.unreachable else remote.pcReachable) },
                 settings = {
                     HeaderIconButton(onSettings, remote.store.haptics, startPad = 6.dp) {
                         androidx.compose.material3.Icon(
@@ -206,7 +206,7 @@ private fun HomeContent(
                 // its size and look; the whole card still opens Settings. Source switching stays
                 // in the header selector.
                 Text(
-                    if (remote.store.selectedSource == Source.ZEPHYR) "Zephyr PC isn't paired" else "VLC PC isn't paired",
+                    if (remote.shownSource == Source.ZEPHYR) "Zephyr PC isn't paired" else "VLC PC isn't paired",
                     color = OnAccent, fontSize = 21.sp, fontWeight = FontWeight.Bold,
                     maxLines = 2,
                 )
@@ -967,7 +967,7 @@ private fun SubtitleRow(name: String, checked: Boolean, hapticsOn: Boolean, onCl
 @Composable
 fun SourceSelector(remote: RemoteState) {
     var expanded by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(remote.store.selectedSource) }
+    val selected = remote.shownSource   // same state the banner reads; no private copy that can drift
     Box {
         Row(Modifier.heightIn(min = 44.dp).clickable(
                 onClickLabel = "Switch PC source", // C16: talkback announces the role
@@ -988,7 +988,7 @@ fun SourceSelector(remote: RemoteState) {
                     Text(if (paired) label else "$label - Not paired",
                         color = if (paired) TextC else Muted)
                 }, onClick = {
-                    selected = source; remote.selectSource(source); expanded = false
+                    remote.selectSource(source); expanded = false
                 })
             }
         }

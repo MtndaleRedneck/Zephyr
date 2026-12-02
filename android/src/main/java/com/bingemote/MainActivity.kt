@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
                         remote,
                         yourpcScroll,
                         onBack = { openSettings() },
-                        onPairAgain = { openFromTop("setup", setupScroll) },
+                        onPairAgain = { if (remote.shownSource == Source.ZEPHYR) { pairFromHome = false; current.value = "setup-zephyr" } else openFromTop("setup", setupScroll) },
                     )
                     "feedback" -> FeedbackScreen(remote, feedbackScroll) { openSettings() }
                     else -> MainScreen(
