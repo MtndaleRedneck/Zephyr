@@ -98,7 +98,13 @@ namespace ZephyrPlayer
                 if (_broken) throw new InvalidOperationException("The saved pairings file could not be read, so nothing was changed.");
                 if (entries.Any(e => FixedTime(e.Token, token))) return;
                 var next = entries.Select(e => e with { }).ToList();
-                next.Add(new Entry(token, string.IsNullOrWhiteSpace(name) ? "My phone" : name.Trim(), DateTime.UtcNow));
+                var newName = string.IsNullOrWhiteSpace(name) ? "My phone" : name.Trim();
+                // A phone that pairs again under its own name replaces its old entry (that old
+                // token is dead to it). Default names and a phone connected right now are never
+                // replaced, and no other phone is touched.
+                if (!(newName.Equals("My phone", StringComparison.OrdinalIgnoreCase) || System.Text.RegularExpressions.Regex.IsMatch(newName, "^Phone [0-9]+$")))
+                    next.RemoveAll(e => e.Name.Trim().Equals(newName, StringComparison.OrdinalIgnoreCase) && !IsConnected(e.Token));
+                next.Add(new Entry(token, newName, DateTime.UtcNow));
                 PersistLocked(next);
                 _cache = next;
             }

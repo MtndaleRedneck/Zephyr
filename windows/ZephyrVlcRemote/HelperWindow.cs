@@ -653,7 +653,7 @@ internal sealed class HelperWindow : Form
             var removeW = FitWidth("Remove", removeFont, 64);
             var name = new Label
             {
-                Text = ph.Name,
+                Text = ph.Name + (ph.LastSeenUtc == null ? "  (not connected yet)" : ""),
                 AutoEllipsis = true, AutoSize = false,
                 Left = 14, Width = rowWidth - 14 - removeW - 10 - 10,
                 TextAlign = ContentAlignment.MiddleLeft,
