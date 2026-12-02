@@ -190,50 +190,86 @@ internal static class FirewallSetup
             return false;
         }
 
-        int? exitCode = null;
-        var conflict = false;
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            var exe = Environment.ProcessPath!;
-            var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "";
-            var psi = new ProcessStartInfo(exe, "--install-firewall \"" + sid + "\" \"" + Program.DataDir + "\"")
+            int? exitCode = null;
+            var conflict = false;
+            var refused = false;
+            var native = 0;
+            try
             {
-                Verb = "runas",
-                UseShellExecute = true,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-            };
-            var p = Process.Start(psi);
-            if (p == null) throw new InvalidOperationException("The elevated setup did not start.");
-            if (!p.WaitForExit(60_000)) throw new InvalidOperationException("Setup timed out.");
-            exitCode = p.ExitCode;
-            conflict = exitCode == 4;
-            // Verify the ACTUAL shape and ACL owner, not name/port existence: a rule
-            // the migration failed to rewrite must not pass here (round-8).
-            LastReadFailed = false;
-            var verified = RulesHaveCurrentShape() && UrlAclNamesCurrentUser();
-            if (exitCode != 0 || !verified)
-            {
-                if (LastReadFailed)
-                    // Elevation cannot fix an unreadable firewall/ACL API: say so, and
-                    // do NOT re-elevate or retry in a loop (round-9 N9-8).
-                    NoteDialog.Show(null, "Windows Firewall settings could not be read on this PC, so setup cannot check its own work. Zephyr VLC Remote will close now; a restart of Windows usually fixes the read.");
-                throw new InvalidOperationException("Setup could not be verified.");
+                var exe = Environment.ProcessPath!;
+                var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? "";
+                var psi = new ProcessStartInfo(exe, "--install-firewall \"" + sid + "\" \"" + Program.DataDir + "\"")
+                {
+                    Verb = "runas",
+                    UseShellExecute = true,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                };
+                Program.Log("setup: attempt " + attempt + ", asking Windows for permission.");
+                Process? p;
+                try { p = Process.Start(psi); }
+                catch (System.ComponentModel.Win32Exception wex)
+                {
+                    refused = true; native = wex.NativeErrorCode;
+                    Program.Log("setup: Windows refused to start the permission step: " + wex.GetType().Name + ", native error " + wex.NativeErrorCode + ", HRESULT 0x" + wex.HResult.ToString("X8") + ", program under LocalAppData=" + exe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), StringComparison.OrdinalIgnoreCase));
+                    throw;
+                }
+                if (p == null) throw new InvalidOperationException("The elevated setup did not start.");
+                // The Windows prompt can wait on the person; do not call a slow click a failure.
+                if (!p.WaitForExit(300_000)) { Program.Log("setup: no answer from the permission step after 300 s."); throw new InvalidOperationException("Setup timed out."); }
+                exitCode = p.ExitCode;
+                conflict = exitCode == 4;
+                Program.Log("setup: permission step ended with exit code " + exitCode + ".");
+                // Verify the ACTUAL shape and ACL owner, not name/port existence: a rule
+                // the migration failed to rewrite must not pass here (round-8).
+                LastReadFailed = false;
+                var verified = RulesHaveCurrentShape() && UrlAclNamesCurrentUser();
+                if (exitCode != 0 || !verified)
+                {
+                    Program.Log("setup: not verified (exit code " + exitCode + ", rules and permission in place: " + verified + ").");
+                    if (LastReadFailed)
+                        // Elevation cannot fix an unreadable firewall/ACL API: say so, and
+                        // do NOT re-elevate or retry in a loop (round-9 N9-8).
+                        NoteDialog.Show(null, "Windows Firewall settings could not be read on this PC, so setup cannot check its own work. Zephyr VLC Remote will close now; a restart of Windows usually fixes the read.");
+                    throw new InvalidOperationException("Setup could not be verified.");
+                }
+                return true;
             }
-            return true;
-        }
-        catch
-        {
-            if (conflict)
-                NoteDialog.Show(null,
-                    "Something else on this PC has already reserved the network port Zephyr VLC Remote needs (" + Program.HttpPort + "), and it is not one of ours, so setup stopped without changing it. Zephyr VLC Remote will close now; freeing that port needs whoever manages this PC.");
-            else if (!LastReadFailed)
-                // The user said no at the UAC prompt, or setup failed partway. Say what is
-                // true in every case: setup did not finish (rules may or may not exist).
-                // A read failure already said its own plainer note above (round-9 N9-8).
-                NoteDialog.Show(null,
-                    "Setup did not finish, so your phone can't find this PC yet. Reopen Zephyr VLC Remote, click Continue, then click Yes when Windows asks.");
-            return false;
+            catch (Exception ex)
+            {
+                if (!refused) Program.Log("setup: failed: " + ex.GetType().Name + (ex is System.ComponentModel.Win32Exception w2 ? ", native error " + w2.NativeErrorCode : "") + ".");
+                if (conflict)
+                {
+                    NoteDialog.Show(null,
+                        "Something else on this PC has already reserved the network port Zephyr VLC Remote needs (" + Program.HttpPort + "), and it is not one of ours, so setup stopped without changing it. Zephyr VLC Remote will close now; freeing that port needs whoever manages this PC.");
+                    return false;
+                }
+                if (refused && native == 1223)
+                {
+                    NoteDialog.Show(null, "No problem. Zephyr VLC Remote will offer setup again next time you open it.");
+                    return false;
+                }
+                if (refused)
+                {
+                    if (attempt < 3 && ConfirmDialog.Ask(null,
+                        "Windows blocked the permission step. Try again, or right-click Zephyr VLC Remote and choose Run as administrator once.",
+                        "Try again", defaultYes: true))
+                        continue;
+                    return false;
+                }
+                if (!LastReadFailed)
+                {
+                    // Setup failed partway or timed out. Say what is true in every case:
+                    // setup did not finish (rules may or may not exist).
+                    if (attempt < 3 && ConfirmDialog.Ask(null,
+                        "Setup did not finish, so your phone can't find this PC yet. Try again?",
+                        "Try again", defaultYes: true))
+                        continue;
+                }
+                return false;
+            }
         }
     }
 
