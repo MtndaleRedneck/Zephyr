@@ -8,6 +8,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +60,8 @@ class UnpairedCardRoutingTest {
         device.executeShellCommand("screencap -p /sdcard/unpaired-card-before.png")
         card!!.click()
         assertNotNull("Zephyr pairing screen not opened by the card", device.wait(Until.findObject(By.text("Set up Zephyr Player")), 10000))
+        assertNotNull("pairing must open straight on Find your PC like the VLC pairing", device.wait(Until.findObject(By.text("Find your PC")), 10000))
+        assertNull("no instruction page before Find your PC", device.findObject(By.text("Zephyr Player is open")))
         device.executeShellCommand("screencap -p /sdcard/unpaired-card-pairing.png")
         device.wait(Until.findObject(By.text("Cancel")), 5000)!!.click()
         assertNotNull("Cancel did not return to Home", device.wait(Until.findObject(By.text("Zephyr PC isn't paired")), 10000))
