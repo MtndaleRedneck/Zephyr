@@ -182,13 +182,11 @@ internal static class FirewallSetup
     public static bool ExplainAndRelaunch()
     {
         var ok = ConfirmDialog.Ask(null,
-            "One Windows permission, then setup is done. " +
-            "Zephyr VLC Remote needs to let your phone reach this PC on your home network, so Windows will now ask for administrator permission once. " +
-            "It adds Windows firewall rules that allow the phone connection and phone discovery, only for devices on the same local network, and the listen permission for the phone connection. It does not change your network type.",
-            "Continue");
+            "Windows will ask for permission once. Click Yes so your phone can find this PC.",
+            "Continue", defaultYes: true);
         if (!ok)
         {
-            NoteDialog.Show(null, "No problem - setup will be offered again next time you open Zephyr VLC Remote.");
+            NoteDialog.Show(null, "No problem. Zephyr VLC Remote will offer setup again next time you open it.");
             return false;
         }
 
@@ -234,7 +232,7 @@ internal static class FirewallSetup
                 // true in every case: setup did not finish (rules may or may not exist).
                 // A read failure already said its own plainer note above (round-9 N9-8).
                 NoteDialog.Show(null,
-                    "Setup did not finish, so the phone cannot reach this PC yet. Zephyr VLC Remote will now close and offer to set up again next time you open it.");
+                    "Setup did not finish, so your phone can't find this PC yet. Reopen Zephyr VLC Remote, click Continue, then click Yes when Windows asks.");
             return false;
         }
     }

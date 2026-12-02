@@ -29,6 +29,8 @@ internal static class SelfUpdate
     private static async Task<string> DownloadCore(string version, string exeUrl, string? sha256, IProgress<int>? progress = null)
     {
         using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var watch = Stopwatch.StartNew();
+        Program.Log("Update " + version + ": download started.");
         var current = exeUrl;
         for (var hops = 0; ; hops++)
         {
@@ -69,6 +71,8 @@ internal static class SelfUpdate
                     if (total > 0) progress?.Report((int)(got * 100 / total));
                 }
             }
+            Program.Log("Update " + version + ": downloaded " + (new FileInfo(dest).Length / 1024 / 1024) + " MB in " + (int)watch.Elapsed.TotalSeconds + " s.");
+            var hashWatch = Stopwatch.StartNew();
             if (sha256 != null)
             {
                 using var sha = SHA256.Create();
@@ -80,6 +84,7 @@ internal static class SelfUpdate
                     throw new InvalidOperationException("The download did not match the release's SHA-256.");
                 }
             }
+            Program.Log("Update " + version + ": checksum verified in " + (int)hashWatch.Elapsed.TotalSeconds + " s.");
             return dest;
         }
     }
@@ -88,7 +93,7 @@ internal static class SelfUpdate
     /// quit so it can replace the running exe.</summary>
     public static void LaunchAndQuit(string path)
     {
-        Program.Log("Starting the downloaded installer silently, quitting for the update.");
+        Program.Log("Starting the downloaded installer silently, quitting for the update. The installer writes its own timed log (update-install.log) next to this one.");
         // Tell the watchdog an install is about to run so its 5-minute check cannot start a
         // copy mid-install. Fresh for 3 minutes; any normal start deletes it.
         try { File.WriteAllText(Program.UpdatingMarkerPath, DateTime.UtcNow.ToString("O")); } catch { }
@@ -97,7 +102,7 @@ internal static class SelfUpdate
         Process.Start(new ProcessStartInfo(path)
         {
             UseShellExecute = true,
-            Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+            Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=\"" + Path.Combine(Program.DataDir, "update-install.log") + "\"",
         });
         System.Windows.Forms.Application.Exit();
     }

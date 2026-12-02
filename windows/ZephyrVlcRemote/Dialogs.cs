@@ -79,7 +79,7 @@ internal static class DialogLook
 /// <summary>A small themed box whose confirm button says what it does (MessageBox can't relabel).</summary>
 internal static class ConfirmDialog
 {
-    public static bool Ask(IWin32Window owner, string text, string confirmLabel)
+    public static bool Ask(IWin32Window owner, string text, string confirmLabel, bool defaultYes = false)
     {
         var dark = HelperWindow.IsDarkMode();
         var bg = dark ? HelperWindow.DarkBg : HelperWindow.LightBg;
@@ -111,9 +111,12 @@ internal static class ConfirmDialog
         dlg.Controls.Add(no);
         yes.TabIndex = 1;
         no.TabIndex = 0;
-        dlg.ActiveControl = no;
-        dlg.Shown += (_, _) => no.Select();
-        dlg.AcceptButton = no; // Enter on a destructive prompt must mean No
+        // Enter on a destructive prompt must mean No. A setup prompt whose only sensible
+        // answer is Yes (first-run permission) makes Continue the default instead.
+        var def = defaultYes ? yes : no;
+        dlg.ActiveControl = def;
+        dlg.Shown += (_, _) => def.Select();
+        dlg.AcceptButton = def;
         dlg.CancelButton = no;
         answer = dlg.ShowDialog(owner) == DialogResult.OK;
         return answer;

@@ -46,6 +46,8 @@ namespace ZephyrPlayer
                 host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
                 host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
             using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            TimingLog("Update " + version + ": download started.");
             var current = exeUrl;
             for (var hops = 0; ; hops++)
             {
@@ -88,6 +90,8 @@ namespace ZephyrPlayer
                     }
                 }
                 {
+                    TimingLog("Update " + version + ": downloaded " + (new FileInfo(dest).Length / 1024 / 1024) + " MB in " + (int)watch.Elapsed.TotalSeconds + " s.");
+                    var hashWatch = System.Diagnostics.Stopwatch.StartNew();
                     string hex;
                     using (var sha = SHA256.Create())
                     {
@@ -102,6 +106,7 @@ namespace ZephyrPlayer
                         throw new InvalidOperationException("The download did not match the release's SHA-256.");
                     }
                 }
+                TimingLog("Update " + version + ": checksum verified in " + (int)hashWatch.Elapsed.TotalSeconds + " s.");
                 Verified[dest] = sha256!;
                 return dest;
                 }
@@ -123,17 +128,33 @@ namespace ZephyrPlayer
             catch { stream.Dispose(); Verified.TryRemove(path, out _); try { File.Delete(path); } catch { } throw; }
         }
 
+        /// <summary>One timestamped line per update step in %LocalAppData%\ZephyrPlayer\update-timing.log, so a slow update can be traced to download, checksum or install. No personal data.</summary>
+        internal static void TimingLog(string line)
+        {
+            try
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZephyrPlayer");
+                Directory.CreateDirectory(dir);
+                var p = Path.Combine(dir, "update-timing.log");
+                if (File.Exists(p) && new FileInfo(p).Length > 200_000) File.Delete(p);
+                File.AppendAllText(p, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + line + "\n");
+            }
+            catch { }
+        }
+
         /// <summary>Open the downloaded installer (per-user, silent) and quit so it can
         /// replace the running exe. The installer relaunches the app.</summary>
         public static void LaunchAndQuit(string path)
         {
             // Keep a read-only, non-delete-sharing handle through process creation.
             // Rehash the same file immediately before launch, and prevent replacement.
+            var launchWatch = System.Diagnostics.Stopwatch.StartNew();
             using var verified = OpenVerifiedForLaunch(path);
+            TimingLog("Re-checked the installer before launch in " + (int)launchWatch.Elapsed.TotalSeconds + " s. Starting it silently; its own timed log is update-install.log.");
             Process.Start(new ProcessStartInfo(path)
             {
                 UseShellExecute = true,
-                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG=\"" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", "update-install.log")) + "\"",
             });
             RequestQuit();
         }

@@ -595,12 +595,10 @@ namespace ZephyrPlayer
         public static bool ExplainAndRelaunch()
         {
             if (!Explain(
-                "One Windows permission, then setup is done. " +
-                "Zephyr Player needs to let your phone reach this PC on your home network, so Windows will now ask for administrator permission once. " +
-                "It adds Windows firewall rules that allow the phone connection and phone discovery, only for devices on the same local network, and the listen permission for the phone connection. It does not change your network type. It also creates this PC's private security certificate, so the connection between your phone and this PC is encrypted.",
+                "Windows will ask for permission once. Click Yes so your phone can find this PC.",
                 "Continue"))
             {
-                Note("No problem - setup will be offered again next time you open Zephyr Player.");
+                Note("No problem. Zephyr Player will offer setup again next time you open it.");
                 return false;
             }
             var conflict = false;
@@ -640,7 +638,7 @@ namespace ZephyrPlayer
                     // True in every failure case (declined UAC, partial setup, timeout):
                     // setup did not finish - rules may or may not exist. A read failure
                     // already said its own plainer note above (round-9 N9-8).
-                    Note("Setup did not finish, so the phone cannot reach this PC yet. Zephyr Player will now close and offer to set up again next time you open it.");
+                    Note("Setup did not finish, so your phone can't find this PC yet. Reopen Zephyr Player, click Continue, then click Yes when Windows asks.");
                 return false;
             }
         }
@@ -791,8 +789,8 @@ namespace ZephyrPlayer
                 var note = mode == "note";
                 var dlg = DarkDialog(
                     note
-                        ? "Setup did not finish, so the phone cannot reach this PC yet. Zephyr Player will now close and offer to set up again next time you open it."
-                        : "One Windows permission, then setup is done. Zephyr Player needs to let your phone reach this PC on your home network, so Windows will now ask for administrator permission once. It adds Windows firewall rules that allow the phone connection and phone discovery, only for devices on the same local network, and the listen permission for the phone connection. It does not change your network type.",
+                        ? "Setup did not finish, so your phone can't find this PC yet. Reopen Zephyr Player, click Continue, then click Yes when Windows asks."
+                        : "Windows will ask for permission once. Click Yes so your phone can find this PC.",
                     note ? "OK" : "Continue",
                     note ? null : "Cancel",
                     () => { });
