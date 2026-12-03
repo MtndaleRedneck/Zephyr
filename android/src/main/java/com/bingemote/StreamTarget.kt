@@ -14,8 +14,8 @@ object StreamTarget {
     fun capture(s: Store): Target = if (s.selectedSource == Source.ZEPHYR)
         s.zephyrTarget().let { t -> Target(Source.ZEPHYR, t?.host ?: throw java.io.IOException("Zephyr PC isn't paired yet."), t.port, t.token, t.pcId, t.pinHex) }   // host, port and token from one read
         else s.helperVlcSnapshot().let { Target(Source.VLC, it.endpoint.host, it.vlcPort, it.vlcPassword) }   // host, port, password from one locked read
-    fun play(s: Store, url: String, subs: List<String>) = play(capture(s), url, subs)
-    fun play(target: Target, url: String, subs: List<String>) {
+    fun play(s: Store, url: String, subs: List<String>, name: String? = null) = play(capture(s), url, subs, name)
+    fun play(target: Target, url: String, subs: List<String>, name: String? = null) {
         // Capture ownership even if the final response is lost. UNKNOWN never authorizes stop.
         val addedReceiver = StreamCoordinator.servedReceivers.add(target)
         val previousServed = StreamCoordinator.servedTarget
@@ -28,6 +28,6 @@ object StreamTarget {
                 StreamCoordinator.servedTarget = previousServed
                 throw e
             }
-        } else Vlc.playUri(target.host, target.port, target.credential, url, subs)
+        } else Vlc.playUri(target.host, target.port, target.credential, url, subs, name)
     }
 }

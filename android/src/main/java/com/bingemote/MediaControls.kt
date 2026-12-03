@@ -68,6 +68,11 @@ object MediaControls {
  * notification permission on Android 13+. Samsung rendering remains unproven. */
 private const val NOTIF_ID = 101
 private const val CHANNEL_ID = "remote_controls_v1"
+
+/** How long after a phone-served hand-off VLC's slow or missing answers are expected rather
+ *  than a dead PC: opening a stream pulled from the phone keeps VLC busy far longer than the
+ *  2 s poll, and five counted misses in that stretch killed the bar exactly when it was wanted. */
+private const val HANDBOFF_QUIET_MS = 60_000L
 private const val ACTION_MEDIA_REWIND = "com.bingemote.action.REWIND"
 private const val ACTION_MEDIA_FAST_FORWARD = "com.bingemote.action.FAST_FORWARD"
 private const val ACTION_MEDIA_PLAY_PAUSE = "com.bingemote.action.PLAY_PAUSE"
@@ -191,7 +196,7 @@ class MediaControlsService : Service() {
                 lastPlaying = !prev
                 try {
                     if (BuildConfig.DEBUG && throwPlaybackPost) throw IllegalStateException("Forced notification post failure")
-                    postMediaNotification(lastPlaying, 0, 0, lastStatus?.title)
+                    postMediaNotification(lastPlaying, 0, 0, lastStatus?.let { Vlc.displayTitle(it, Store(this@MediaControlsService).lastStreamPlayName) })
                 } catch (t: Throwable) {
                     pendingPlayback--
                     pollVersion.incrementAndGet()
@@ -215,7 +220,7 @@ class MediaControlsService : Service() {
                             if (!destroyed && epochAtPress == commandEpoch.get()) {
                                 lastConnectedAt = 0L
                                 lastPlaying = prev
-                                postMediaNotification(prev, 0, 0, lastStatus?.title)
+                                postMediaNotification(prev, 0, 0, lastStatus?.let { Vlc.displayTitle(it, Store(this@MediaControlsService).lastStreamPlayName) })
                             }
                         }
                     }
@@ -305,6 +310,18 @@ class MediaControlsService : Service() {
     }
 
     @Volatile private var activePollObserver: (() -> Unit)? = null
+    /** One immediate retry on a network blip, the same rule the main screen's poll uses: a
+     *  single dropped packet or a busy-VLC answer must not count as a give-up strike. A
+     *  connect timeout is not a blip - the PC is gone - so it is not retried (would double
+     *  the wait). */
+    private suspend fun <T> twiceIO(block: () -> T): T = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        try { block() }
+        catch (e: Vlc.BadAuth) { throw e }
+        catch (e: Vlc.ConnectTimeout) { throw e }
+        catch (e: HelperClient.ConnectTimeout) { throw e }
+        catch (e: Exception) { block() }
+    }
+
     private suspend fun pollOnce(observer: (() -> Unit)? = null) = pollMutex.withLock {
         activePollObserver = observer ?: if (BuildConfig.DEBUG) afterPollAttempt else null
         try { pollBody() } finally {
@@ -318,6 +335,10 @@ class MediaControlsService : Service() {
         synchronized(this@MediaControlsService) {
             if (destroyed || epoch != pollVersion.get() || pendingPlayback > 0) return
             lastConnectedAt = 0L
+            // The stretch right after a phone-served hand-off: VLC is busy opening the stream
+            // and slow or silent answers are expected, so they cost no strikes. Outside it the
+            // give-up rule stands unchanged.
+            if (System.currentTimeMillis() - Store(this).lastStreamPlayAt < HANDBOFF_QUIET_MS) return
             failures++
             if (failures >= 5) stopSelf()
         }
@@ -345,7 +366,9 @@ class MediaControlsService : Service() {
             val committedObserver = if (BuildConfig.DEBUG) pollCommitted else null
             val playback = SelectedPlayback(store)
             val st = try {
-                playback.status()
+                // The VLC path gets the main screen's one-retry rule: a single dropped packet
+                // or a busy-VLC answer must not count as a give-up strike.
+                if (store.selectedSource == Source.VLC) twiceIO { playback.status() } else playback.status()
             } catch (e: Vlc.BadAuth) {
                 // The one automatic heal: adopt the PC's current password once; never push ours. Bound to the PC this poll targeted.
                 val tok = playback.pcToken
@@ -367,7 +390,9 @@ class MediaControlsService : Service() {
                 val playing = st.playing
                 lastStatus = st
                 lastPlaying = playing
-                postMediaNotification(playing, st.timeSec, st.lengthSec, st.title)
+                // Phone-served playbacks show the remembered hand-off name, not VLC's
+                // relay id or the file's embedded tag.
+                postMediaNotification(playing, st.timeSec, st.lengthSec, Vlc.displayTitle(st, store.lastStreamPlayName))
                 committedObserver?.invoke()
             }
         } catch (t: Throwable) {

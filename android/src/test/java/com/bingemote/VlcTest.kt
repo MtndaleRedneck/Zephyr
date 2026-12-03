@@ -4,9 +4,15 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 
 class VlcTest {
+    private var savedTransport: ((String, String, Int, Int) -> String)? = null
+
+    @Before fun saveTransport() { savedTransport = Vlc.transport; Vlc.resetPlaylistStateForTests() }
+    @After fun restoreTransport() { Vlc.transport = savedTransport!!; Vlc.resetPlaylistStateForTests() }
     @Test
     fun every_install_opens_on_home_pairing_never_forced() {
         // Teardown A1: a fresh install lands on Home with a pair card, not a setup screen.
@@ -59,6 +65,203 @@ class VlcTest {
     }
 
     @Test
+    fun status_reads_input_url() {
+        val o = JSONObject(
+            """
+            {
+              "state": "playing",
+              "information": {
+                "category": {
+                  "meta": {"title": "Movie", "url": "http://127.0.0.1:5309/m/e53571cf7f9010937ac2dfdaf2c006a7"}
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals("http://127.0.0.1:5309/m/e53571cf7f9010937ac2dfdaf2c006a7", Vlc.parseStatus(o).inputUrl)
+        assertEquals("", Vlc.parseStatus(JSONObject("""{"state":"playing"}""")).inputUrl)
+    }
+
+    @Test
+    fun media_key_prefers_input_url_over_title() {
+        // The startup flip that wiped the subtitle pick: relay id title, then the embedded tag,
+        // same input URL - one video the whole time.
+        val early = Vlc.parseStatus(JSONObject(
+            """{"state":"playing","length":0,"information":{"category":{"meta":{"filename":"e53571cf7f9010937ac2dfdaf2c006a7","url":"http://127.0.0.1:5309/m/e53571cf7f9010937ac2dfdaf2c006a7"}}}}""",
+        ))
+        val parsed = Vlc.parseStatus(JSONObject(
+            """{"state":"playing","length":2673,"information":{"category":{"meta":{"title":"Release Name 2024","url":"http://127.0.0.1:5309/m/e53571cf7f9010937ac2dfdaf2c006a7"}}}}""",
+        ))
+        assertEquals(Vlc.mediaKey(early), Vlc.mediaKey(parsed))
+        val other = Vlc.parseStatus(JSONObject(
+            """{"state":"playing","information":{"category":{"meta":{"title":"Release Name 2024","url":"http://127.0.0.1:5309/m/00112233445566778899aabbccddeeff"}}}}""",
+        ))
+        assertTrue(Vlc.mediaKey(early) != Vlc.mediaKey(other))
+        // No URL: the old title+length key stands.
+        val noUrl = VlcStatus("playing", "T", 0, 100, 0, false, emptyList())
+        assertEquals("T 100", Vlc.mediaKey(noUrl))
+    }
+
+    @Test
+    fun display_title_prefers_handed_off_name_for_phone_serves() {
+        val relay = VlcStatus("playing", "e53571cf7f9010937ac2dfdaf2c006a7", 0, 0, 0, false, emptyList(),
+            "http://127.0.0.1:5309/m/e53571cf7f9010937ac2dfdaf2c006a7")
+        assertEquals("My Movie", Vlc.displayTitle(relay, "My Movie"))
+        // No remembered name (process restart with nothing persisted): VLC's title stands.
+        assertEquals("e53571cf7f9010937ac2dfdaf2c006a7", Vlc.displayTitle(relay, ""))
+        // PC-local playback keeps VLC's title.
+        val local = VlcStatus("playing", "Embedded Tag", 0, 100, 0, false, emptyList(), "file:///D:/movies/My%20Movie.mkv")
+        assertEquals("Embedded Tag", Vlc.displayTitle(local, "My Movie"))
+    }
+
+
+    /** Real captures, VLC 3.0.16 lua http, phone-relay playback (2026-12-03): status.json meta
+     *  carries NO url field (filename/ENCODER/DURATION only) and the playlist endpoint carries
+     *  the true MRL. The fixtures this replaces assumed meta.url held the MRL, which let the
+     *  subtitle-wipe and remembered-title regressions through review on synthetic data. */
+    private val realRelayStatusEarly = """
+        {"state":"playing","time":0,"length":0,"volume":256,"currentplid":3,"information":{"category":{"meta":{"filename":"e53571cf7f9010937ac2dfdaf2c006a7-notag","ENCODER":"Lavf62.12.103","DURATION":"00:00:30.023000000"}}}}
+        """.trimIndent()
+    private val realRelayStatusLate = """
+        {"state":"playing","time":6,"length":30,"volume":256,"currentplid":3,"information":{"category":{"meta":{"filename":"e53571cf7f9010937ac2dfdaf2c006a7-notag","title":"Release Name 2024","ENCODER":"Lavf62.12.103","DURATION":"00:00:30.023000000"}}}}
+        """.trimIndent()
+    private val realRelayPlaylist = """
+        {"type":"node","ro":"rw","id":"0","name":"","children":[
+          {"type":"node","ro":"ro","id":"1","name":"Playlist","children":[
+            {"current":"current","ro":"rw","id":"3","name":"e53571cf7f9010937ac2dfdaf2c006a7-notag","uri":"http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7","duration":30,"type":"leaf"}]},
+          {"type":"node","ro":"ro","id":"2","name":"Media Library","children":[]}]}
+        """.trimIndent()
+
+    @Test
+    fun status_keys_identity_on_the_playlist_uri_helper_filtered_shape() {
+        // The helper answers playlist.json with ONLY the playing item's uri. Same plid across the
+        // title flip: one playlist call total, then the cache serves it.
+        val relayMrl = "http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7"
+        var statusJson = realRelayStatusEarly
+        var playlistCalls = 0
+        Vlc.transport = { page, _, _, _ ->
+            if (page == "playlist.json") { playlistCalls++; "{\"uri\":\"$relayMrl\"}" } else statusJson
+        }
+        // Early sample: relay id only, no title yet.
+        val early = Vlc.status("h", 1, "pw")
+        assertEquals(relayMrl, early.inputUrl)
+        assertEquals("e53571cf7f9010937ac2dfdaf2c006a7-notag", early.title)
+        // Late sample: the embedded tag flips the title, the uri does not move - one video.
+        statusJson = realRelayStatusLate
+        val late = Vlc.status("h", 1, "pw")
+        assertEquals(relayMrl, late.inputUrl)
+        assertEquals("Release Name 2024", late.title)
+        assertEquals(Vlc.mediaKey(early), Vlc.mediaKey(late))
+        // The relay shape engages the remembered hand-off name over the embedded tag.
+        assertEquals("My Movie", Vlc.displayTitle(late, "My Movie"))
+        assertEquals(1, playlistCalls)
+    }
+
+    @Test
+    fun status_re_asks_playlist_when_the_item_changes() {
+        var statusJson = realRelayStatusEarly
+        var playlistJson = "{\"uri\":\"http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7\"}"
+        var playlistCalls = 0
+        Vlc.transport = { page, _, _, _ -> if (page == "playlist.json") { playlistCalls++; playlistJson } else statusJson }
+        assertEquals("http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7", Vlc.status("h", 1, "pw").inputUrl)
+        // Next item: new currentplid, new uri.
+        statusJson = realRelayStatusLate.replace("\"currentplid\":3", "\"currentplid\":4")
+        playlistJson = "{\"uri\":\"http://127.0.0.1:8901/m/00112233445566778899aabbccddeeff\"}"
+        assertEquals("http://127.0.0.1:8901/m/00112233445566778899aabbccddeeff", Vlc.status("h", 1, "pw").inputUrl)
+        assertEquals(2, playlistCalls)
+    }
+
+    @Test
+    fun status_degrades_once_on_an_old_helpers_refusal() {
+        // Older helper: playlist.json is not on its allow-list (a 400 over the relay). The poll
+        // degrades to the meta.url fallback and never asks again - no 400 on every poll.
+        val statusJson = """
+            {"state":"playing","time":6,"length":30,"currentplid":3,"information":{"category":{"meta":{"filename":"f.mkv","url":"http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7"}}}}
+            """.trimIndent()
+        var playlistCalls = 0
+        Vlc.transport = { page, _, _, _ ->
+            if (page == "playlist.json") { playlistCalls++; throw Vlc.VlcError("The PC answered with error 400.", 400) } else statusJson
+        }
+        val first = Vlc.status("h", 1, "pw")
+        assertEquals("http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7", first.inputUrl)
+        Vlc.status("h", 1, "pw"); Vlc.status("h", 1, "pw")
+        assertEquals(1, playlistCalls)
+    }
+
+    @Test
+    fun status_keeps_asking_after_a_transient_playlist_error() {
+        // A 500 (or 405/413/429, or a timeout) is transient: the read degrades for that poll only
+        // and the next poll asks again. Failures are never cached.
+        val statusJson = realRelayStatusLate
+        var fail = true
+        var playlistCalls = 0
+        Vlc.transport = { page, _, _, _ ->
+            if (page == "playlist.json") {
+                playlistCalls++
+                if (fail) throw Vlc.VlcError("The PC answered with error 500.", 500)
+                "{\"uri\":\"http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7\"}"
+            } else statusJson
+        }
+        assertEquals("", Vlc.status("h", 1, "pw").inputUrl)
+        fail = false
+        assertEquals("http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7", Vlc.status("h", 1, "pw").inputUrl)
+        assertEquals(2, playlistCalls)
+    }
+
+    @Test
+    fun status_uses_the_opaque_key_for_non_relay_items() {
+        // PC-local file: the helper's filtered answer is an opaque hmac256 key, not a path. It is
+        // a stable identity for mediaKey, and it is NOT the relay shape, so VLC's title stands.
+        Vlc.transport = { page, _, _, _ ->
+            if (page == "playlist.json") "{\"uri\":\"hmac256:9f86d081884c7d659a2feaa0c55ad015\"}" else """
+                {"state":"playing","time":6,"length":100,"currentplid":5,"information":{"category":{"meta":{"title":"Embedded Tag"}}}}
+                """.trimIndent()
+        }
+        val s = Vlc.status("h", 1, "pw")
+        assertEquals("hmac256:9f86d081884c7d659a2feaa0c55ad015", s.inputUrl)
+        assertEquals("Embedded Tag", Vlc.displayTitle(s, "My Movie"))
+        val s2 = Vlc.status("h", 1, "pw")
+        assertEquals(Vlc.mediaKey(s), Vlc.mediaKey(s2))
+    }
+
+    @Test
+    fun status_skips_playlist_when_stopped() {
+        var playlistCalls = 0
+        Vlc.transport = { page, _, _, _ ->
+            if (page == "playlist.json") { playlistCalls++; "{}" } else """{"state":"stopped","time":0,"length":0,"volume":0}"""
+        }
+        assertEquals("", Vlc.status("h", 1, "pw").inputUrl)
+        assertEquals(0, playlistCalls)
+    }
+
+    @Test
+    fun status_reads_raw_playlist_tree_when_unfiltered() {
+        // The real VLC 3.0.16 capture shape (no helper filtering): the current node's uri is found.
+        val seen = mutableListOf<String>()
+        Vlc.transport = { page, _, _, _ ->
+            seen.add(page)
+            if (page == "playlist.json") realRelayPlaylist else realRelayStatusLate
+        }
+        assertEquals("http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7", Vlc.status("h", 1, "pw").inputUrl)
+    }
+
+    @Test
+    fun raw_playlist_tree_first_current_wins_and_deep_nesting_is_bounded() {
+        // Two nodes flagged current: the first in document order wins, deterministically.
+        val two = realRelayPlaylist.replace(
+            "{\"type\":\"node\",\"ro\":\"ro\",\"id\":\"2\",\"name\":\"Media Library\",\"children\":[]}",
+            "{\"type\":\"node\",\"ro\":\"ro\",\"id\":\"2\",\"name\":\"Media Library\",\"children\":[{\"current\":\"current\",\"id\":\"9\",\"name\":\"Other\",\"uri\":\"file:///D:/other.mkv\",\"type\":\"leaf\"}]}",
+        )
+        Vlc.transport = { page, _, _, _ -> if (page == "playlist.json") two else realRelayStatusLate }
+        assertEquals("http://127.0.0.1:8901/m/e53571cf7f9010937ac2dfdaf2c006a7", Vlc.status("h", 1, "pw").inputUrl)
+        // A hostile deep body: the depth cap bounds the walk instead of overflowing the stack.
+        Vlc.resetPlaylistStateForTests()
+        val deep = "{\"children\":".repeat(500) + "[]" + "}".repeat(500)
+        Vlc.transport = { page, _, _, _ -> if (page == "playlist.json") deep else realRelayStatusLate }
+        assertEquals("", Vlc.status("h", 1, "pw").inputUrl)
+    }
+
+
     fun status_falls_back_to_no_title() {
         val s = Vlc.parseStatus(JSONObject("""{"state":"stopped","time":0,"length":0,"volume":0}"""))
         assertFalse(s.playing)
