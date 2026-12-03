@@ -17,6 +17,8 @@ data class VlcStatus(
     val volumeRaw: Int,
     val fullscreen: Boolean,
     val subtitleTracks: List<SubTrack>,
+    /** The input URL VLC reports for the current item (meta "url"). "" when VLC omits it. */
+    val inputUrl: String = "",
 ) {
     val playing: Boolean get() = state.equals("playing", ignoreCase = true)
     val volumePct: Int get() = Math.round(volumeRaw * 100f / 256f)
@@ -44,8 +46,9 @@ object Vlc {
 
     class Unreachable(val msg: String) : Exception(msg)
     class BadAuth(val msg: String) : Exception(msg)
-    /** VLC answered, but with an error - NOT a connection failure. */
-    class VlcError(val msg: String) : Exception(msg)
+    /** VLC answered, but with an error - NOT a connection failure. [code] is the helper's HTTP
+     *  status when one exists (400 = the helper's allow-list refused the page). */
+    class VlcError(val msg: String, val code: Int = 0) : Exception(msg)
     /** The connect itself timed out: VLC (or the PC) is gone; retrying just doubles the wait. */
     class ConnectTimeout(val msg: String) : Exception(msg)
 
@@ -69,16 +72,110 @@ object Vlc {
     }
 
     /** Hands a phone-hosted stream to the PC (replaceable by tests). */
-    @Volatile internal var streamTransport: (url: String, subs: List<String>) -> String =
-        { url, subs -> HelperClient.playStream(url, com.zephyr.remote.StreamTls.pinHex(), subs) }
+    @Volatile internal var streamTransport: (url: String, subs: List<String>, name: String?) -> String =
+        { url, subs, name -> HelperClient.playStream(url, com.zephyr.remote.StreamTls.pinHex(), subs, name) }
 
     /** The one way requests leave the phone (replaceable by tests). */
     @Volatile internal var transport: (page: String, query: String, connectMs: Int, readMs: Int) -> String =
         { page, query, connectMs, readMs -> HelperClient.vlcRelay(page, query, connectMs, readMs) }
 
     // host, port and password are kept in the signatures so callers do not change; they are not used any more.
-    fun status(host: String, port: Int, password: String): VlcStatus =
-        parseStatus(JSONObject(relayGet("status.json", "", connectMs = 1500)))
+    fun status(host: String, port: Int, password: String): VlcStatus {
+        val obj = JSONObject(relayGet("status.json", "", connectMs = 1500))
+        val st = parseStatus(obj)
+        // Real VLC does not put the input MRL in status meta.url: that field is item metadata and
+        // is usually absent (verified against live VLC 3.0.16 and 3.0.20 status.json captures).
+        // The playlist endpoint reports the playing item's true uri, constant for the whole
+        // playback, so video identity and phone-relay detection key on it. The helper filters
+        // playlist.json down to the playing item's uri before the answer leaves the PC; an older
+        // helper refuses the page, which is remembered so the poll degrades to meta.url without
+        // paying a 400 every time. The extra call fires only when the current item changes
+        // (status currentplid), never when stopped, and a failed read keeps the meta.url value.
+        val uri = currentInputUriCached(obj)
+        return if (uri.isBlank()) st else st.copy(inputUrl = uri)
+    }
+
+    /** False once an older helper refused playlist.json with a 400: the poll stays on meta.url
+     *  after that. Only a 400 disables - a 405/413/429/500 or a timeout is transient and re-tried.
+     *  All state is keyed on the paired PC's id, so a re-pair or a helper change starts fresh. */
+    @Volatile private var playlistUsable = true
+    @Volatile private var cachePcId: String? = null
+    @Volatile private var lastPlid: Long = Long.MIN_VALUE
+    @Volatile private var lastUri: String = ""
+
+    /** Test hook: status() caches cross-call, so tests reset the cache to stay independent. */
+    internal fun resetPlaylistStateForTests() {
+        playlistUsable = true; cachePcId = null; lastPlid = Long.MIN_VALUE; lastUri = ""
+    }
+
+    private fun currentInputUriCached(statusObj: JSONObject): String {
+        val pc = try { HelperClient.pairingSource()?.pcId } catch (e: Exception) { null }
+        if (pc != cachePcId) { playlistUsable = true; lastPlid = Long.MIN_VALUE; lastUri = ""; cachePcId = pc }
+        if (!playlistUsable) return ""
+        if (statusObj.optString("state", "").equals("stopped", ignoreCase = true)) {
+            lastPlid = Long.MIN_VALUE; lastUri = ""
+            return ""
+        }
+        val plid = statusObj.optLong("currentplid", Long.MIN_VALUE)
+        if (plid != Long.MIN_VALUE && plid == lastPlid) return lastUri
+        val uri = try {
+            currentInputUri()
+        } catch (e: VlcError) {
+            // An older helper's allow-list refuses playlist.json with a 400: degrade once, don't
+            // re-ask. Any other code is transient: keep asking. Failures are never cached.
+            if (e.code == 400) playlistUsable = false
+            return ""
+        } catch (e: Exception) { return "" }
+        // A successful answer (found uri, or {} when nothing is flagged current) is cached per
+        // plid, so a moment with no current item does not cost a playlist call every poll either.
+        lastPlid = plid; lastUri = uri
+        return uri
+    }
+
+    /** The playing item's real input URL: the playlist tree's current node carries the MRL VLC
+     *  was told to play, which never flips to an embedded tag the way status meta does. */
+    private fun currentInputUri(): String {
+        val root = JSONObject(relayGet("playlist.json", "", connectMs = 1500))
+        // Helper-filtered shape: the relay URL itself for a phone-served stream, or an opaque
+        // "hmac256:..." key for anything else (a file path or a credentialed stream URL never
+        // leaves the PC). Either way it is one stable key per playing item.
+        val filtered = root.optString("uri", "")
+        if (filtered.isNotBlank()) return filtered
+        // Raw VLC playlist tree: the first node flagged current in document order. Depth-capped:
+        // a hostile or corrupt body cannot recurse without bound (the relay caps bodies at 2 MB).
+        return walkCurrent(root, 0)
+    }
+
+    private fun walkCurrent(n: Any?, depth: Int): String {
+        if (n == null || depth > 32) return ""
+        return when (n) {
+            is JSONObject -> {
+                if (n.optString("current", "") == "current") {
+                    val u = n.optString("uri", "")
+                    if (u.isNotBlank()) return u
+                }
+                // "children" first, then the rest: the first flagged node in playlist order wins.
+                val r = walkCurrent(n.opt("children"), depth + 1)
+                if (r.isNotBlank()) return r
+                val keys = n.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k == "children") continue
+                    val rr = walkCurrent(n.opt(k), depth + 1)
+                    if (rr.isNotBlank()) return rr
+                }
+                ""
+            }
+            is JSONArray -> {
+                for (i in 0 until n.length()) {
+                    val r = walkCurrent(n.opt(i), depth + 1)
+                    if (r.isNotBlank()) return r
+                }
+                ""
+            }
+            else -> ""
+        }
+    }
 
     /** Fire a playback command, e.g. command=pl_pause. */
     fun command(host: String, port: Int, password: String, command: String) {
@@ -106,14 +203,13 @@ object Vlc {
     /** Play a file on the PC by its VLC uri (from browse). */
     fun playUri(host: String, port: Int, pw: String, uri: String) = playUri(host, port, pw, uri, emptyList())
 
-    /** Play with sidecar subtitles riding as item options. VLC 3.0.x http intf
-     *  (share/lua/intf/modules/httprequests.lua): in_play passes each option=
-     *  to playlist.add. Network subtitles use input-slave, verified on Windows VLC 3.0.24. */
-    fun playUri(host: String, port: Int, pw: String, uri: String, subUrls: List<String>) {
+    /** Play with sidecar subtitles riding as item options (in_play passes each option= to
+     *  playlist.add). Network subtitles use input-slave. */
+    fun playUri(host: String, port: Int, pw: String, uri: String, subUrls: List<String>, streamName: String? = null) {
         // A movie held on this phone is an https URL of the phone's own stream server: the PC fetches it over the
         // server's pinned key and hands VLC a loopback address, so no media or token crosses the LAN in the clear.
         if (uri.startsWith("https://", ignoreCase = true)) {
-            viaHelper { streamTransport(uri, subUrls) }
+            viaHelper { streamTransport(uri, subUrls, streamName) }
             return
         }
         var cmd = "command=in_play&input=${encode(uri)}"
@@ -152,6 +248,7 @@ object Vlc {
 
     fun parseStatus(o: JSONObject): VlcStatus {
         var title = ""
+        var inputUrl = ""
         val tracks = ArrayList<SubTrack>()
         val info = o.optJSONObject("information")
         val cat = info?.optJSONObject("category")
@@ -161,6 +258,9 @@ object Vlc {
                 title = meta.optString("title", "")
                 if (title.isBlank()) title = meta.optString("filename", "")
                 if (title.isBlank()) title = meta.optString("now_playing", "")
+                // Rarely the input MRL: an embedded tag at best, usually absent. status()
+                // overwrites this with the playing item's real uri from playlist.json.
+                inputUrl = meta.optString("url", "")
             }
             val keys = cat.keys()
             while (keys.hasNext()) {
@@ -186,8 +286,27 @@ object Vlc {
             volumeRaw = o.optInt("volume", 0),
             fullscreen = o.opt("fullscreen")?.toString()?.let { it == "1" || it == "true" } ?: false,
             subtitleTracks = tracks,
+            inputUrl = inputUrl,
         )
     }
+
+    /** Loopback relay URL shape the PC helper hands VLC for a phone-served movie (mirrors the
+     *  helper's LocalPath, /m/<32 lowercase hex>). Constant for the whole playback, unlike the
+     *  title, which flips from the relay id to the file's embedded tag once VLC parses it. */
+    private val PHONE_RELAY_URL = Regex("^https?://127\\.0\\.0\\.1:\\d+/m/[0-9a-f]{32}$")
+
+    /** Stable identity for \"what's playing\": the input URL when VLC reports it. The title is
+     *  display text - for phone-served media it changes seconds into playback, and keying video
+     *  identity on it wiped the subtitle pick mid-startup. Falls back to the old title+length
+     *  key when VLC omits the URL. */
+    fun mediaKey(s: VlcStatus): String =
+        s.inputUrl.ifBlank { "${s.title} ${s.lengthSec}" }
+
+    /** Title to show: for a phone-served playback VLC reports the helper's relay id and then the
+     *  file's embedded tag - never the name the user gave the file. The remembered hand-off name
+     *  reads truer. PC-local playbacks keep VLC's title. */
+    fun displayTitle(s: VlcStatus, streamPlayName: String): String =
+        if (PHONE_RELAY_URL.matches(s.inputUrl) && streamPlayName.isNotBlank()) streamPlayName else s.title
 }
 
 /** "1:14:02" or "14:02". */

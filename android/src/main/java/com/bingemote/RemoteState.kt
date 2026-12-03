@@ -172,6 +172,7 @@ class RemoteState(
     private var closedPolls = 0
     private var lastTitle: String? = null
     private var lastLengthSec: Long = -1
+    private var lastMediaKey: String? = null
 
     private companion object {
         /** Consecutive failed polls before the Disconnected card shows; one success clears it. */
@@ -452,12 +453,18 @@ class RemoteState(
             val s = vlcDeferred!!.await()
             if (store.selectedSource != Source.VLC) return
             if (!samePollPc(pollSnap)) return   // answered by the PC this poll targeted, but a re-pair landed since: do not describe the new PC
-            status = s
+            // Video identity keys on the input URL, not the title (Vlc.mediaKey): a
+            // phone-served movie's title flips from the helper's relay id to the file's
+            // embedded tag seconds into playback, and treating that flip as a new video
+            // wiped the subtitle pick and folder mid-startup. The title shown is the
+            // remembered hand-off name for phone serves (Vlc.displayTitle).
+            status = s.copy(title = Vlc.displayTitle(s, store.lastStreamPlayName))
             lastConnectedAt = android.os.SystemClock.elapsedRealtime()
             // A new video clears the remembered subtitle pick; the sheet then shows the
             // file's own selected track instead of a checkmark from the previous video.
-            if (s.title != lastTitle || s.lengthSec != lastLengthSec) {
-                lastTitle = s.title; lastLengthSec = s.lengthSec
+            val mediaKey = Vlc.mediaKey(s)
+            if (mediaKey != lastMediaKey) {
+                lastMediaKey = mediaKey
                 subtitleRequest++
                 subtitleListRequest++
                 subtitleListLoading = false
