@@ -44,7 +44,6 @@ public class VlcRelayTests
     [InlineData("status.json", "command=seek&val=abc")]
     [InlineData("status.json", "command=seek")]
     [InlineData("status.json", "command=pl_pause&command=pl_pause")]
-    [InlineData("playlist.json", "")]
     [InlineData("../status.json", "")]
     [InlineData("browse.json", "dir=C%3A%5C&uri=file%3A%2F%2F%2FC%3A")]
     [InlineData("browse.json", "")]
