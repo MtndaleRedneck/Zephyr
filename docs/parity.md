@@ -26,4 +26,4 @@ Both directions: BingeMote -> Zephyr and Zephyr -> BingeMote.
   2026-12-03 decision reversing the BingeMote-icon swap. 1.11.0 layers and the trial
   glyph's source art are saved under artwork/zephyr-icon-1.11.0/.
 - Status-bar notification glyph switched to BingeMote's final glyph (1.22.2-1.22.4
-  iterations, from BingeMote a9f5297); the Zephyr trial TV glyph is retired.
+  iterations, from BingeMote a9f5297); the Zephyr trial TV glyph is saved under artwork/zephyr-icon-1.11.0/.

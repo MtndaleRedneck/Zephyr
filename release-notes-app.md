@@ -4,7 +4,7 @@ The launcher icon stays the Zephyr TV and armchair and no longer looks zoomed in
 
 **Fixed**
 - The launcher icon no longer looks zoomed in: the Zephyr TV and armchair art now sits correctly inside the adaptive icon, the way it looked in 1.10.3.
-- The status-bar icon is now BingeMote's remote-with-waves glyph; the trial TV glyph is retired.
+- The status-bar icon is now BingeMote's remote-with-waves glyph; the trial TV glyph is saved in the repo artwork for later.
 - The Movies screen's folder path is short again on both tabs: the phone tab shows the folder name (like "-Movies/-New"), the PC tab shows its last two folders (like "Desktop/Movies"), instead of the full path.
 
 ## Zephyr 1.11.0
