@@ -1,3 +1,11 @@
+## Zephyr 1.11.1
+
+The launcher icon is now the BingeMote icon, and the Movies path line is short on both tabs.
+
+**Fixed**
+- The launcher icon no longer looks zoomed in: Zephyr now uses the BingeMote icon. The old Zephyr art is saved in the repo for later.
+- The Movies screen's folder path is short again on both tabs: the phone tab shows the folder name (like "-Movies/-New"), the PC tab shows its last two folders (like "Desktop/Movies"), instead of the full path.
+
 ## Zephyr 1.11.0
 
 A new icon, and a round of fixes carried over from BingeMote for playing movies from your phone on VLC.
