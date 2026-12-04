@@ -6,6 +6,7 @@ The launcher icon stays the Zephyr TV and armchair and no longer looks zoomed in
 - The launcher icon no longer looks zoomed in: the Zephyr TV and armchair art now sits correctly inside the adaptive icon, the way it looked in 1.10.3.
 - The status-bar icon is now BingeMote's remote-with-waves glyph; the trial TV glyph is saved in the repo artwork for later.
 - The Movies screen's folder path is short again on both tabs: the phone tab shows the folder name (like "-Movies/-New"), the PC tab shows its last two folders (like "Desktop/Movies"), instead of the full path.
+- The VLC Remote helper for Windows (1.5.1) gets the current couch artwork as its icon, centered in the box. Update the helper with the app.
 
 ## Zephyr 1.11.0
 
