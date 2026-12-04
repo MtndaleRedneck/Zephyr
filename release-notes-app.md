@@ -1,3 +1,7 @@
+## Zephyr 1.11.3
+
+The launcher icon background fills the whole icon again.
+
 ## Zephyr 1.11.2
 
 The launcher icon shows the full TV and armchair scene at its usual size.
