@@ -1,3 +1,7 @@
+## Zephyr 1.11.2
+
+The launcher icon shows the full TV and armchair scene at its usual size.
+
 ## Zephyr 1.11.1
 
 The launcher icon stays the Zephyr TV and armchair and no longer looks zoomed in, and the status-bar icon is now the BingeMote remote glyph.
