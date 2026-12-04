@@ -456,7 +456,7 @@ class MediaControlsService : Service() {
             row.setOnClickPendingIntent(ids[i], serviceIntent(actions[i]))
         }
         val n = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_zephyr)   // one-version trial: Tab's retro-TV glyph, owner judges on his phone
+            .setSmallIcon(R.drawable.ic_stat_bingemote)  // BingeMote notification glyph (remote with Wi-Fi waves), settled Dec 3
             .setContentTitle(title?.ifBlank { null } ?: "Playing")
             .setContentText("Playback remote")
             .setContentIntent(openApp)
