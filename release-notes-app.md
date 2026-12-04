@@ -1,3 +1,17 @@
+## Zephyr 1.11.0
+
+A new icon, and a round of fixes carried over from BingeMote for playing movies from your phone on VLC.
+
+**Fixed**
+- Picking a subtitle in the first seconds of a phone-served movie no longer gets wiped as the title settles.
+- The lock-screen playback bar no longer vanishes while VLC opens a phone-served movie, and it shows the name you gave the file.
+- VLC shows your saved file name for phone-served movies that have no title tag of their own.
+
+**Improved**
+- New launcher icon.
+- Trial status-bar icon for this version.
+- The VLC Remote helper for Windows (1.5.0) shares only a stable identifier for what's playing, never the file path. Update the helper with the app.
+
 ## Zephyr 1.8.0
 
 Pick your accent color. Settings has a new Accent color card with orange as the default and nine more to choose from.
