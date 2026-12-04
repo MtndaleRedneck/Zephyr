@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace ZephyrVlcRemote;
@@ -64,6 +65,13 @@ internal static class VlcRelay
                 || (pairs[0].Key == "uri" ? !bv.StartsWith("file:///", StringComparison.OrdinalIgnoreCase) : bv.Contains("://")))
             { reason = "browse target not allowed"; return null; }
             return new Checked("browse.json", pairs[0].Key + "=" + Uri.EscapeDataString(pairs[0].Value));
+        }
+        if (page == "playlist.json")
+        {
+            // Only the plain read, no parameters. The answer is filtered down to the playing item's
+            // uri in Forward before it leaves the PC, so the playlist and library never cross.
+            if (pairs.Count != 0) { reason = "playlist not allowed"; return null; }
+            return new Checked("playlist.json", "");
         }
         if (page != "status.json") { reason = "page not allowed"; return null; }
         if (pairs.Count == 0) return new Checked("status.json", "");
@@ -143,10 +151,90 @@ internal static class VlcRelay
                 if (buf.Length + n > 2 * 1024 * 1024) return (502, "{\"error\":\"vlc answer too large\"}");
                 buf.Write(chunk, 0, n);
             }
-            return (200, Encoding.UTF8.GetString(buf.ToArray()));
+            var body = Encoding.UTF8.GetString(buf.ToArray());
+            if (c.Page == "playlist.json")
+            {
+                var filtered = FilterCurrentUri(body, password);
+                if (filtered == null) return (502, "{\"error\":\"bad playlist\"}");
+                return (200, filtered);
+            }
+            return (200, body);
         }
         catch (TaskCanceledException) { return (504, "{\"error\":\"vlc timeout\"}"); }
         catch (Exception) { return (502, "{\"error\":\"vlc unreachable\"}"); }
+    }
+
+    /// <summary>The only uri shape the phone may read back: the helper's own loopback relay id
+    /// for a phone-served stream. Anything else (a local file path, a network URL carrying a
+    /// login or token) is none of the phone's business.</summary>
+    private static readonly Regex RelayShape = new(@"^https?://127\.0\.0\.1:[0-9]{1,5}/m/[0-9a-f]{32}$", RegexOptions.CultureInvariant);
+
+    /// <summary>Reduce VLC's playlist answer to the one fact the phone needs: a stable key for the
+    /// playing item. The full tree would spill every playlist and library entry, and even the one
+    /// uri can carry a file path or a network URL with credentials, so only the relay-shaped uri
+    /// crosses as-is; anything else becomes an HMAC keyed by the VLC password (which never leaves
+    /// the PC), stable per uri so the phone can key its per-video state on it. {} when nothing is
+    /// flagged current. JsonDocument's MaxDepth keeps a hostile body from nesting without bound,
+    /// which also bounds the walk below. Deterministic: first current in document order. Returns
+    /// null when the body is not usable JSON.</summary>
+    internal static string? FilterCurrentUri(string body, string key)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 32 });
+            var uri = FindCurrent(doc.RootElement);
+            if (uri == null) return "{}";
+            if (!RelayShape.IsMatch(uri))
+            {
+                using var h = new HMACSHA256(Encoding.UTF8.GetBytes(key));
+                uri = "hmac256:" + Convert.ToHexString(h.ComputeHash(Encoding.UTF8.GetBytes(uri)))[..32].ToLowerInvariant();
+            }
+            return "{\"uri\":" + JsonSerializer.Serialize(uri) + "}";
+        }
+        catch { return null; }
+    }
+
+    private static string? FindCurrent(JsonElement el)
+    {
+        switch (el.ValueKind)
+        {
+            case JsonValueKind.Object:
+            {
+                string? uri = null;
+                var current = false;
+                JsonElement children = default;
+                var hasChildren = false;
+                foreach (var p in el.EnumerateObject())
+                {
+                    if (p.NameEquals("current") && p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() == "current") current = true;
+                    else if (p.NameEquals("uri") && p.Value.ValueKind == JsonValueKind.String) uri = p.Value.GetString();
+                    else if (p.NameEquals("children") && p.Value.ValueKind == JsonValueKind.Array) { children = p.Value; hasChildren = true; }
+                }
+                if (current && !string.IsNullOrEmpty(uri)) return uri;
+                // Playlist order first: the sibling order VLC reports.
+                if (hasChildren)
+                {
+                    var r = FindCurrent(children);
+                    if (r != null) return r;
+                }
+                foreach (var p in el.EnumerateObject())
+                {
+                    if (p.NameEquals("children")) continue;
+                    var r = FindCurrent(p.Value);
+                    if (r != null) return r;
+                }
+                return null;
+            }
+            case JsonValueKind.Array:
+                foreach (var item in el.EnumerateArray())
+                {
+                    var r = FindCurrent(item);
+                    if (r != null) return r;
+                }
+                return null;
+            default:
+                return null;
+        }
     }
 }
 
