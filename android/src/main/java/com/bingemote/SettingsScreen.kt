@@ -579,14 +579,27 @@ fun ChoiceRow(options: List<Pair<Int, String>>, selected: Int, haptics: Boolean,
 }
 
 
+internal fun decodeTreeId(encoded: String): String = java.net.URLDecoder.decode(encoded.replace("+", "%2B"), "UTF-8")
+
 /** SAF tree URI -> the friendly path the user recognizes (shows
  * /storage/emulated/0/Movies). Unknown roots show their decoded document id. */
 fun phoneFolderDisplay(treeUri: String): String {
     if (treeUri.isBlank()) return "Not set yet. Tap Browse phone folders."
-    val decoded = java.net.URLDecoder.decode(treeUri.substringAfterLast("/tree/"), "UTF-8")
+    val decoded = decodeTreeId(treeUri.substringAfterLast("/tree/"))
     return when {
         decoded.startsWith("primary:") -> "/storage/emulated/0/" + decoded.removePrefix("primary:")
         decoded.isBlank() -> treeUri
         else -> decoded
     }
+}
+
+/** The Movies screen's phone path line, shortened: the picked folder's own name, then any sub-folders, joined with "/"
+ *  ("primary:-Movies" + [-New, Dark Matter] -> "-Movies/-New/Dark Matter"). Display only; the tree URI is untouched.
+ *  Nothing picked (or the storage root itself) falls back to phoneFolderDisplay. */
+fun phoneCrumb(treeUri: String, subFolders: List<String>): String {
+    if (treeUri.isBlank()) return phoneFolderDisplay(treeUri)
+    val decoded = decodeTreeId(treeUri.substringAfterLast("/tree/"))
+    val name = decoded.substringAfter(':', decoded).trimEnd('/').substringAfterLast('/')
+    if (name.isBlank()) return phoneFolderDisplay(treeUri)
+    return (listOf(name) + subFolders).joinToString("/")
 }

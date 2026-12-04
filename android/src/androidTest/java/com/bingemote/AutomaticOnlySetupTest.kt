@@ -216,9 +216,14 @@ class AutomaticOnlySetupTest {
         val typed = "192.0.2.20"
         var before: SetupView? = null
         var nudges = 0
+        // Uniqueness cannot be proven from a partial walk (an unreadable subtree could hold a duplicate), so the three texts are
+        // also counted through UiAutomator's own query, an independent traversal: each must match exactly one node.
+        fun uniqueTexts(): Boolean = try {
+            listOf("Or type the PC's address:", "Use this address", PAIR_CODE_LABEL).all { device.findObjects(By.text(it)).size == 1 }
+        } catch (e: Exception) { false }
         while (nudges <= 8) {
             before = readSetup()
-            if (before != null && before.preconditionProblem() == null) break
+            if (before != null && before.preconditionProblem() == null && (before.complete || uniqueTexts())) break
             if (before?.f == null)
                 device.swipe(device.displayWidth / 2, device.displayHeight * 45 / 100,
                     device.displayWidth / 2, device.displayHeight * 70 / 100, 20)
