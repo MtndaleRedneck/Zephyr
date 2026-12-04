@@ -68,7 +68,7 @@ android {
 
 dependencies {
     // Test-scope only (never in the release graph): simulated Android framework for the separate robolectricDebugUnitTest task.
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     // Tink references these class-retained build-time annotations; not runtime code.
     compileOnly("com.google.errorprone:error_prone_annotations:2.53.0")
     // The minified release androidTest APK has the same Tink/test-only annotation
@@ -87,26 +87,26 @@ dependencies {
     // resolves it for the shared instrumented classloader. A few KB; also
     // satisfies the existing strict 1.0.0 constraint natively.
     implementation("androidx.tracing:tracing:1.0.0")
-    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0") // the live mouse WebSocket
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1") // the live mouse WebSocket
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.security:security-crypto:1.1.0")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.json:json:20260814")
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     // Screenshot-rig only: drives the continuous hold-then-slide seek gesture as one touch.
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
-    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
 }
 
 // Robolectric tests (package com.bingemote.robo) run in their OWN Test task and JVM: observed, they break the plain TLS tests when they share
