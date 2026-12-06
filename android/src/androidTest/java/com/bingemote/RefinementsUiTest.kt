@@ -66,6 +66,12 @@ class RefinementsUiTest {
             Triage.tree("settings never showed Button flash"); Triage.freshProbe("button flash", "Button flash")
         }
         assertTrue("Button flash removed", FreshUi.has("Button flash"))
+        // The label can land at the very bottom edge, so keep scrolling until its options are on screen too.
+        val optionsDeadline = System.currentTimeMillis() + 15000
+        while (!device.hasObject(By.text("Skip rings only")) && System.currentTimeMillis() < optionsDeadline) {
+            device.swipe(device.displayWidth/2, device.displayHeight*4/5, device.displayWidth/2, device.displayHeight*3/5, 20)
+            Thread.sleep(300)
+        }
         assertFalse("retired selector remains", device.hasObject(By.text("Cancel button style")))
         assertTrue(device.hasObject(By.text("Skip rings only")))
         device.swipe(device.displayWidth/2, device.displayHeight*4/5, device.displayWidth/2, device.displayHeight*3/5, 20)
