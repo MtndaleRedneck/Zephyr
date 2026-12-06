@@ -203,13 +203,11 @@ namespace ZephyrPlayer
             _player.Closing += (_, ev) =>
             {
                 if (_reallyQuit) return; // real shutdown: let the window die
-                // Player X never destroys the window: stop playback, hide it,
-                // and land back on Home, the app's resting screen.
+                // Player X quits the whole app, same as Home's X and the tray Quit.
+                // Cancel this close and quit on the next dispatch, because a window
+                // cannot be closed from inside its own Closing event.
                 ev.Cancel = true;
-                _player.SavePlaybackProgress();
-                _player.StopPlaybackSource();
-                _player.Hide();
-                if (_home != null) { _home.Show(); _home.Activate(); }
+                Dispatcher.BeginInvoke(new Action(QuitApp));
             };
 
             _home = new HomeWindow(settings, store,
