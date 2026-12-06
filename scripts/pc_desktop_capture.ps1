@@ -516,9 +516,10 @@ $libJson = $libDir -replace '\\','\\'
 [Environment]::SetEnvironmentVariable('ZEPHYR_CI_CAPTURE', '1', 'Process')
 $prevFx = [Environment]::GetEnvironmentVariable('ZEPHYR_THUMB_FIXTURE_DIR','Process')
 [Environment]::SetEnvironmentVariable('ZEPHYR_THUMB_FIXTURE_DIR', $thumbDir, 'Process')
+# Test-only paired fixture avoids the intentional first-run Settings overlay, so the capture shows Home (both paths).
+# The full path removes it again right after the Home capture (below): the later settings and pairing captures start unpaired, as before.
+'[{"token":"home-visual-fixture","name":"CI phone"}]' | Set-Content (Join-Path $cfgDir 'paired.json')
 if ($HomeOnly) {
-    # Test-only paired fixture avoids the intentional first-run Settings overlay.
-    '[{"token":"home-visual-fixture","name":"CI phone"}]' | Set-Content (Join-Path $cfgDir 'paired.json')
     $history = @{}
     foreach ($file in Get-ChildItem $libDir -Filter '*.mp4') {
         $history[$file.FullName.ToUpperInvariant()] = @{ PositionMs=120000; DurationMs=600000; FileSize=$file.Length; ModifiedUtc=$file.LastWriteTimeUtc }
@@ -538,6 +539,7 @@ Start-Sleep -Seconds 2
 Close-PairingWindow $pH
 $sz1b = CaptureWindow $hwH "$env:RUNNER_TEMP/pc-home-library.png"
 StopZephyr
+if (-not $HomeOnly) { Remove-Item (Join-Path $cfgDir 'paired.json') -Force -ErrorAction SilentlyContinue }
 if ($HomeOnly) {
     if ($sz1b -eq '0 x 0') { throw 'Home visual capture missing' }
     Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
