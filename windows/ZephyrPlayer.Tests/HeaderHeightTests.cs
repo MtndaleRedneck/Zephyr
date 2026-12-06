@@ -113,7 +113,7 @@ namespace ZephyrPlayer.Tests
             Sta(dir =>
             {
                 var settings = new PlayerSettings(Path.Combine(dir, "settings.json"));
-                var w = new SettingsWindow(settings, new PairedStore(Path.Combine(dir, "pairs.json")), () => { });
+                var w = new SettingsHostWindow(settings, new PairedStore(Path.Combine(dir, "pairs.json")), () => { });
                 w.Left = -20000; w.Top = -20000;
                 w.Show(); w.UpdateLayout();
                 var title = (FrameworkElement)w.FindName("SectionHeader")!;   // whole header container, not just the text

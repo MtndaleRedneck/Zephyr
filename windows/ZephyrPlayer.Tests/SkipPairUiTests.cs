@@ -76,7 +76,7 @@ namespace ZephyrPlayer.Tests
             Sta(path =>
             {
                 var settings = new PlayerSettings(path);
-                var w = new SettingsWindow(settings, new PairedStore(), () => { });
+                var w = new SettingsHostWindow(settings, new PairedStore(), () => { });
                 try
                 {
                     var primary = (WrapPanel)w.FindName("PrimarySkipPanel")!;

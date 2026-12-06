@@ -128,5 +128,12 @@
       </Grid>
 
       <TextBlock x:Name="StatusText" Grid.Row="2" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="28,6,28,12"/>
+
+      <!-- Settings opens here, inside the Player window (no separate window). -->
+      <Grid x:Name="SettingsOverlay" Grid.Row="0" Grid.RowSpan="3" Visibility="Collapsed" Background="{DynamicResource AppBgBrush}">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Button x:Name="SettingsBackButton" Grid.Row="0" Content="&#x2190; Back" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="20,14,0,0" Click="OnSettingsBack"/>
+        <ContentControl x:Name="SettingsHost" Grid.Row="1" Margin="14,4,14,0"/>
+      </Grid>
     </Grid>
 </Window>

@@ -358,7 +358,7 @@ namespace ZephyrPlayer
             _home.Show();
             // Owner requires a window that HAS BEEN SHOWN (InvalidOperationException
             // otherwise): Home goes up first, then the pairing screen over it.
-            SettingsWindow.PairingFactory = () => new PairingPanel(_gate!, store, name => _pendingPhoneName = name);
+            SettingsPanel.PairingFactory = () => new PairingPanel(_gate!, store, name => _pendingPhoneName = name);
             if (!store.HasAny) _home.OpenSettings("remote");
             // CI evidence args: COMPILED OUT of the shipped binary (round-6 S6-7/G6;
             // review nit 3 - a release binary must not grow a second Settings window
