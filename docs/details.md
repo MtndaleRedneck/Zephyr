@@ -7,7 +7,7 @@ Back to the [README](../README.md).
 | | |
 |---|---|
 | ![Zephyr remote, connected and playing a demo title](screenshots/zephyr-main.png) | ![Movies folder with sample titles](screenshots/zephyr-movies.png) |
-| ![Zephyr settings](screenshots/zephyr-settings.png) | |
+| ![Zephyr settings](screenshots/zephyr-settings.png) | ![Feedback screen](screenshots/zephyr-feedback.png) |
 
 ## How it works
 
