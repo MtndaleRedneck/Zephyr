@@ -159,11 +159,9 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             SourceRow(
                 "Zephyr PC",
-                // C17: a paired Zephyr source names the PC and its address:port,
-                // like the VLC row - never a bare "Paired".
+                // A paired Zephyr source names the PC only (no address), never a bare "Paired".
                 if (!remote.zephyrPaired) "Not paired"
-                else (remote.store.zephyrPcName.ifBlank { "PC" }) +
-                    " (" + remote.store.zephyrHost + ":" + remote.store.zephyrPort + ")",
+                else remote.store.zephyrPcName.ifBlank { "PC" },
                 hapticsOn = haptics,
                 onLabelClick = onZephyrSetup,
             )
