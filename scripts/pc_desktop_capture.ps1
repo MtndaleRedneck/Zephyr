@@ -553,7 +553,7 @@ $p2 = Start-Process -FilePath "windows/capture-out/ZephyrPlayer.exe" -ArgumentLi
 $sw = Wait-MainWindow $p2 15
 if ($sw -eq [System.IntPtr]::Zero) { Write-Host "::error::settings (inline in Home) window handle never appeared" }
 [ZWU32]::SetForegroundWindow($sw) | Out-Null
-[ZWU32]::SetWindowPos($sw, [System.IntPtr]::new(-1), 40, 4, 1000, 720, 0) | Out-Null
+[ZWU32]::SetWindowPos($sw, [System.IntPtr]::new(-1), 4, 4, 1000, 720, 0) | Out-Null
 Start-Sleep -Milliseconds 700
 $sz3 = CaptureWindow $sw "$env:RUNNER_TEMP/pc-desktop-settings.png"
 # The pinned bottom of the nav (Feedback & Updates, with the version) is a
