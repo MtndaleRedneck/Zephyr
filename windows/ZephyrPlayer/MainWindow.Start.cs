@@ -28,6 +28,8 @@ namespace ZephyrPlayer
         private readonly DispatcherTimer _stallWatch = new() { Interval = TimeSpan.FromSeconds(1) };
         private NativeStart? _nativeStart;
         private bool _autoSelectSidecar;
+        private bool _streamSubtitlesOff;      // a phone stream starts with subtitles OFF; one-shot at start
+        private bool _subtitlePickedByUser;
 
         internal LibVLCSharp.Shared.LibVLC LibVlcForTest => _libvlc;
         internal string? LastStartFailure { get; private set; }
@@ -153,7 +155,10 @@ namespace ZephyrPlayer
         {
             // A local movie brings its own sidecar subtitles; phone subtitles come in `subtitles`.
             var all = SafeMediaSource.LocalSidecars(url).Concat(subtitles).Distinct().ToArray();
-            _autoSelectSidecar = all.Length > 0;
+            // Only a local movie's own sidecar is switched on by default. Subtitles that arrive from the phone are offered, never forced on.
+            _autoSelectSidecar = SafeMediaSource.LocalSidecars(url).Length > 0;
+            _streamSubtitlesOff = PlaybackHistory.LocalPath(url) == null;
+            _subtitlePickedByUser = false;
             var ready = new SafeMediaSource(_libvlc, url, token);
             try { ready.AddSubtitles(all, token); ready.PreparationComplete(); return ready; }
             catch { ready.Dispose(); throw; }
@@ -280,6 +285,11 @@ namespace ZephyrPlayer
         /// <summary>One-shot: the first real subtitle track of a local movie's sidecar is switched on if none is.</summary>
         private void AutoSelectSidecar()
         {
+            if (_streamSubtitlesOff)
+            {
+                _streamSubtitlesOff = false;
+                if (!_subtitlePickedByUser && _player.Spu != -1) _player.SetSpu(-1);
+            }
             if (!_autoSelectSidecar) return;
             var tracks = RealTracks(_player.SpuDescription);
             if (tracks.Length == 0) return;
@@ -376,6 +386,7 @@ namespace ZephyrPlayer
         /// <summary>The same path the pop-up, the phone and tests take.</summary>
         public void SelectSubtitle(int trackId, string? label = null)
         {
+            _subtitlePickedByUser = true;
             _player.SetSpu(trackId);
             if (label == null)
             {

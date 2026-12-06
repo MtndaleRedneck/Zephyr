@@ -273,7 +273,8 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         }
         // Connection gate, before anything starts: no service, no "Serving a movie" notification while the PC is not
         // connected. Only unreachable gates; vlcClosed / vlcRefused keep their own failure path below.
-        if (remote.unreachable) {
+        // Same test as the status pill: the Zephyr Player answers for itself; a VLC target is also reachable while the PC helper answers.
+        if (if (toZephyr) remote.unreachable else !remote.pcReachable) {
             error = "The PC isn't connected. Connect, then pick the movie."
             return
         }
