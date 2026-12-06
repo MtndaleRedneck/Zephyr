@@ -874,9 +874,28 @@ jobs:
           Get-Process ZephyrPlayer -ErrorAction SilentlyContinue | Stop-Process -Force
           Write-Output "published 1.4.0 -> $v upgrade OK (ProductVersion $pv)"
 
+      - name: Published 2.0.2 release availability (the two 2.0.2 smokes need the real published asset)
+        id: pub202_avail
+        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.run_published_202_migration) || github.ref == 'refs/heads/windows-lineage-test-1127')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Never a silent pass: if the release is gone the two smokes are skipped with this logged reason and the
+          # gate summary prints SKIPPED. Any other failure of `gh release view` still fails this step.
+          $out = gh release view player-v2.0.2 --json tagName,assets 2>&1
+          if ($LASTEXITCODE -eq 0) { "available=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8; Write-Host "release player-v2.0.2 exists: the 2.0.2 smokes will run"; return }
+          if ("$out" -match 'release not found') {
+            "available=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "::warning::SKIPPED: release player-v2.0.2 no longer exists (deleted in the Dec 4 empty-release cleanup); the two published-2.0.2 smokes do not run in this build"
+            return
+          }
+          Write-Host "$out"
+          throw "gh release view player-v2.0.2 failed for a reason other than 'release not found'"
+
       - name: Published 2.0.2 -> candidate upgrade smoke with seeded settings and history (real published asset)
         id: pub202_seeded
-        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.run_published_202_migration) || github.ref == 'refs/heads/windows-lineage-test-1127')
+        if: always() && steps.pub202_avail.outputs.available == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.run_published_202_migration) || github.ref == 'refs/heads/windows-lineage-test-1127')
         timeout-minutes: 12
         shell: pwsh
         env:
@@ -954,7 +973,7 @@ jobs:
 
       - name: Published 2.0.2 REAL app-created data -> candidate (production pair, settings and history paths)
         id: pub202_real
-        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.run_published_202_migration) || github.ref == 'refs/heads/windows-lineage-test-1127')
+        if: always() && steps.pub202_avail.outputs.available == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.run_published_202_migration) || github.ref == 'refs/heads/windows-lineage-test-1127')
         timeout-minutes: 15
         shell: pwsh
         env:
@@ -1280,7 +1299,11 @@ jobs:
           Write-Host "PUBLISHED 2.0.2 MIGRATION REQUESTED: $migrationRequested"
           Write-Host "PUBLISHED 2.0.2 SEEDED OUTCOME: ${{ steps.pub202_seeded.outcome }}"
           Write-Host "PUBLISHED 2.0.2 REAL-DATA OUTCOME: ${{ steps.pub202_real.outcome }}"
-          if ($migrationRequested -eq 'true') {
+          Write-Host "PUBLISHED 2.0.2 AVAILABLE: '${{ steps.pub202_avail.outputs.available }}' (check outcome ${{ steps.pub202_avail.outcome }})"
+          if ($migrationRequested -eq 'true' -and '${{ steps.pub202_avail.outputs.available }}' -eq 'false' -and '${{ steps.pub202_avail.outcome }}' -eq 'success') {
+            Write-Host "PUBLISHED 2.0.2 MIGRATION: skipped: release deleted in the Dec 4 empty-release cleanup (the two smokes did not run; this is NOT evidence that they pass)"
+            if ('${{ steps.pub202_seeded.outcome }}' -ne 'skipped' -or '${{ steps.pub202_real.outcome }}' -ne 'skipped') { throw "release is gone but a 2.0.2 smoke did not skip" }
+          } elseif ($migrationRequested -eq 'true') {
             if ('${{ steps.pub202_seeded.outcome }}' -ne 'success') { throw "migration was requested but the seeded 2.0.2 step outcome is '${{ steps.pub202_seeded.outcome }}'" }
             if ('${{ steps.pub202_real.outcome }}' -ne 'success') { throw "migration was requested but the real-data 2.0.2 step outcome is '${{ steps.pub202_real.outcome }}'" }
           }
