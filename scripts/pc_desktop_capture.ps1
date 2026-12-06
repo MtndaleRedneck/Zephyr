@@ -548,17 +548,12 @@ Remove-Item (Join-Path $cfgDir 'settings.json') -Force -ErrorAction SilentlyCont
 
 # 2) Settings over the app's own dark window (neutral backdrop), top + scrolled bottom.
 $p2 = Start-Process -FilePath "windows/capture-out/ZephyrPlayer.exe" -ArgumentList "--open-settings" -PassThru
-$null = Wait-MainWindow $p2 15
-# Process.MainWindowTitle names only the process's MAIN window; the settings
-# window is a second top-level window in the same process. Enumerate by title.
-$sw = [System.IntPtr]::Zero
-for ($i = 0; $i -lt 20 -and $sw -eq [System.IntPtr]::Zero; $i++) {
-    $sw = [ZWU32]::FindByTitle($p2.Id, 'Zephyr Settings')
-    if ($sw -eq [System.IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
-}
-if ($sw -eq [System.IntPtr]::Zero) { Write-Host "::error::settings window handle never appeared" }
+# Player 3.3.3: Settings is an inline overlay inside the Home window, not a second
+# window, so capture the Home window itself (title "Zephyr Player") with Settings open.
+$sw = Wait-MainWindow $p2 15
+if ($sw -eq [System.IntPtr]::Zero) { Write-Host "::error::settings (inline in Home) window handle never appeared" }
 [ZWU32]::SetForegroundWindow($sw) | Out-Null
-[ZWU32]::SetWindowPos($sw, [System.IntPtr]::new(-1), 40, 4, 700, 690, 0) | Out-Null
+[ZWU32]::SetWindowPos($sw, [System.IntPtr]::new(-1), 40, 4, 1000, 720, 0) | Out-Null
 Start-Sleep -Milliseconds 700
 $sz3 = CaptureWindow $sw "$env:RUNNER_TEMP/pc-desktop-settings.png"
 # The pinned bottom of the nav (Feedback & Updates, with the version) is a
