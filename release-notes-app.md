@@ -1,3 +1,7 @@
+## Zephyr 1.11.4
+
+The Movies screen now shows the right connection status for the PC, and Settings shows only the PC name.
+
 ## Zephyr 1.11.3
 
 The launcher icon background fills the whole icon again.
