@@ -82,6 +82,12 @@ namespace ZephyrPlayer.Tests
                 home.OpenSettings("skip"); home.UpdateLayout();
                 Assert.Equal(Visibility.Visible, overlay.Visibility);
                 Assert.IsType<SettingsPanel>(host.Content);          // inside the Player window, not a window of its own
+                var fe = (FrameworkElement)home.Content;
+                var shot = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(fe.ActualWidth), (int)Math.Ceiling(fe.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                shot.Render(fe);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(shot));
+                using (var fs = File.Create(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? Path.GetTempPath(), "pc-settings-inside-player.png"))) enc.Save(fs);
                 Assert.True(home.CloseSettings());
                 Assert.Equal(Visibility.Collapsed, overlay.Visibility);
                 Assert.Null(host.Content);
