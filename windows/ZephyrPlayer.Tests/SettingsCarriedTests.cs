@@ -31,12 +31,12 @@ namespace ZephyrPlayer.Tests
             Assert.Null(error);
         }
 
-        private static SettingsWindow NewWindow(out PlayerSettings settings)
+        private static SettingsHostWindow NewWindow(out PlayerSettings settings)
         {
             var dir = Path.Combine(Path.GetTempPath(), "zephyr-set-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             settings = new PlayerSettings(Path.Combine(dir, "settings.json"));
-            return new SettingsWindow(settings, new PairedStore(Path.Combine(dir, "pairs.json")), () => { });
+            return new SettingsHostWindow(settings, new PairedStore(Path.Combine(dir, "pairs.json")), () => { });
         }
 
         [Fact]
@@ -56,7 +56,7 @@ namespace ZephyrPlayer.Tests
                     window.SelectSection(kv.Key);
                     Assert.Equal(kv.Value, ((TextBlock)window.FindName("SectionTitle")!).Text);
                 }
-                var v = typeof(SettingsWindow).Assembly.GetName().Version!;
+                var v = typeof(SettingsPanel).Assembly.GetName().Version!;
                 Assert.Equal("v" + v.ToString(3), ((TextBlock)window.FindName("NavVersionText")!).Text);
                 window.SelectSection("volume");
                 var boost = (WrapPanel)window.FindName("BoostPanel")!;
@@ -66,13 +66,26 @@ namespace ZephyrPlayer.Tests
         }
 
         [Fact]
-        public void Settings_IsPartOfTheApp_NoTaskbarButtonOfItsOwn()
+        public void Settings_OpensInsideThePlayerWindow()
         {
             Sta(() =>
             {
-                var window = NewWindow(out _);
-                Assert.False(window.ShowInTaskbar);
-                window.Close();
+                var dir = Path.Combine(Path.GetTempPath(), "zph-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                var settings = new PlayerSettings(Path.Combine(dir, "settings.json"));
+                var home = new HomeWindow(settings, new PairedStore(Path.Combine(dir, "paired.json")), _ => { }, () => { }, loadDurations: false, history: new PlaybackHistory(Path.Combine(dir, "history.json")));
+                home.Left = -20000; home.Top = -20000;
+                home.Show(); home.UpdateLayout();
+                var overlay = (FrameworkElement)home.FindName("SettingsOverlay")!;
+                var host = (ContentControl)home.FindName("SettingsHost")!;
+                Assert.Equal(Visibility.Collapsed, overlay.Visibility);
+                home.OpenSettings("skip"); home.UpdateLayout();
+                Assert.Equal(Visibility.Visible, overlay.Visibility);
+                Assert.IsType<SettingsPanel>(host.Content);          // inside the Player window, not a window of its own
+                Assert.True(home.CloseSettings());
+                Assert.Equal(Visibility.Collapsed, overlay.Visibility);
+                Assert.Null(host.Content);
+                home.Close();
             });
         }
 

@@ -72,6 +72,7 @@ namespace ZephyrPlayer
         {
             _history = history ?? new PlaybackHistory();
             InitializeComponent();
+            PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape && CloseSettings()) e.Handled = true; };
             WindowChrome.ApplyDarkTitleBar(this);
             _loadDurations = loadDurations;
             _settings = settings;
@@ -94,7 +95,7 @@ namespace ZephyrPlayer
         }
 
         private string _lastFolder = "";
-        private SettingsWindow? _settingsWin;
+        private SettingsPanel? _settingsPanel;
 
         /// <summary>Bar/volume/skip changes live-apply elsewhere and must not rebuild the
         /// library view. Only a library-folder change reloads - and reloads to the NEW
@@ -638,8 +639,7 @@ namespace ZephyrPlayer
             Refresh();
         }
 
-        /// <summary>One Settings window at a time, non-modal: an open Settings window
-        /// must not freeze playback controls (review should-fix 6).</summary>
+        /// <summary>Settings opens inside this window as an overlay; Back (or Esc) closes it.</summary>
         private void OnSettings(object sender, RoutedEventArgs e)
         {
             OpenSettings("volume");
@@ -649,11 +649,22 @@ namespace ZephyrPlayer
         public void OpenSettings(string section)
         {
             if (OpenSettingsOverride != null) { OpenSettingsOverride(section); return; }
-            if (_settingsWin != null) { _settingsWin.SelectSection(section); _settingsWin.Activate(); return; }
-            _settingsWin = new SettingsWindow(_settings, _store, _openPairing) { Owner = this };
-            _settingsWin.Closed += (_, __) => _settingsWin = null;
-            _settingsWin.SelectSection(section);
-            _settingsWin.Show();
+            if (_settingsPanel == null)
+            {
+                _settingsPanel = new SettingsPanel(_settings, _store, _openPairing);
+                SettingsHost.Content = _settingsPanel;
+            }
+            _settingsPanel.SelectSection(section);
+            SettingsOverlay.Visibility = Visibility.Visible;
+        }
+        private void OnSettingsBack(object sender, RoutedEventArgs e) => CloseSettings();
+        public bool CloseSettings()
+        {
+            if (SettingsOverlay.Visibility != Visibility.Visible) return false;
+            SettingsOverlay.Visibility = Visibility.Collapsed;
+            SettingsHost.Content = null;   // unloads the panel so its timers and handlers detach
+            _settingsPanel = null;
+            return true;
         }
     }
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -16,7 +16,7 @@ namespace ZephyrPlayer
     /// version under Updates. Every change writes through PlayerSettings,
     /// whose Changed event restyles the player live.
     /// </summary>
-    public partial class SettingsWindow : Window
+    public partial class SettingsPanel : UserControl
     {
         internal static Func<PairingPanel>? PairingFactory;
         private PairingPanel? _pairPanel;
@@ -26,12 +26,9 @@ namespace ZephyrPlayer
         private (string Version, string ExeUrl, string? Sha256)? _updateOffer;
         private readonly System.Windows.Threading.DispatcherTimer _updateStatusTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
 
-        public SettingsWindow(PlayerSettings settings, PairedStore store, Action openPairing)
+        public SettingsPanel(PlayerSettings settings, PairedStore store, Action openPairing)
         {
             InitializeComponent();
-            WindowChrome.ApplyDarkTitleBar(this);
-            MaxHeight = SystemParameters.WorkArea.Height;
-            MaxWidth = SystemParameters.WorkArea.Width;
             _settings = settings;
             _store = store;
             _openPairing = openPairing;
@@ -47,11 +44,11 @@ namespace ZephyrPlayer
             };
             NavVersionText.Text = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "?");
             Loaded += (_, __) => _updateStatusTimer.Start();
-            Closed += (_, __) => { _updateStatusTimer.Stop(); _store.Changed -= OnStoreChanged; };
+            Unloaded += (_, __) => { _updateStatusTimer.Stop(); _store.Changed -= OnStoreChanged; };
             if (PairingFactory != null) { _pairPanel = PairingFactory(); PairingHost.Content = _pairPanel; PairButton.Visibility = Visibility.Collapsed; PairStatusText.Visibility = Visibility.Collapsed; PairHelpText.Visibility = Visibility.Collapsed; }
             FeedbackHost.Content = new FeedbackPanel(_store.Count) { MinHeight = 420 };
             _settings.Changed += OnSettingsUpdated;
-            Closed += (_, __) => _settings.Changed -= OnSettingsUpdated;
+            Unloaded += (_, __) => _settings.Changed -= OnSettingsUpdated;
             WireSections();
             Refresh();
         }
@@ -218,7 +215,7 @@ namespace ZephyrPlayer
 
         private void OnFeedback(object sender, RoutedEventArgs e)
         {
-            var w = new FeedbackWindow(_store.Count) { Owner = this };
+            var w = new FeedbackWindow(_store.Count) { Owner = Window.GetWindow(this) };
             w.ShowDialog();
         }
     }

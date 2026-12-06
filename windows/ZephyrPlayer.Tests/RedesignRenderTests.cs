@@ -14,7 +14,7 @@ namespace ZephyrPlayer.Tests {
     try {
      var dir=Path.Combine(Path.GetTempPath(),"zephyr-redesign-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
      var settings=new PlayerSettings(Path.Combine(dir,"settings.json"));
-     var window=new SettingsWindow(settings,new PairedStore(Path.Combine(dir,"pairs.json")),()=>{});
+     var window=new SettingsHostWindow(settings,new PairedStore(Path.Combine(dir,"pairs.json")),()=>{});
      foreach(var section in new[]{"volume","skip","bar","remote","feedback","updates"}) {
       window.SelectSection(section);
       var root=(FrameworkElement)window.Content;root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
