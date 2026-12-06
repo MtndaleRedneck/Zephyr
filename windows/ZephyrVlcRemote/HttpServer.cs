@@ -20,6 +20,15 @@ internal sealed class HttpServer : IDisposable
     // so the automatic command can never land after a pick that bumped the counter.
     private static readonly SemaphoreSlim _subGate = new(1, 1);
 
+    // A play bumps the generation under the same gate, held only for the increment, so the automatic
+    // command's check-then-send cannot interleave with a new play.
+    private static async Task<int> BumpPlayGen()
+    {
+        await _subGate.WaitAsync();
+        try { return Interlocked.Increment(ref _playGen); }
+        finally { _subGate.Release(); }
+    }
+
     private static async Task SubtitlesOffOnceStarted(int vport, string vpw, int gen)
     {
         try
@@ -242,6 +251,8 @@ internal sealed class HttpServer : IDisposable
                         var chk = VlcRelay.Validate(Str("page"), Str("query"), out var why);
                         if (chk == null) { Reply(res, 400, JsonSerializer.Serialize(new { error = "not allowed", detail = why })); return; }
                         var (vport, vpw) = VlcLoopbackTarget();
+                        // A PC-file play through the relay is a play too: it cancels a pending automatic subtitles-off.
+                        if (chk.Query.StartsWith("command=in_play&", StringComparison.Ordinal)) await BumpPlayGen();
                         var answer = await VlcRelay.Forward(vport, vpw, chk);
                         Reply(res, answer.status, answer.body);
                     }
@@ -287,7 +298,7 @@ internal sealed class HttpServer : IDisposable
                         foreach (var su in subUris) query += "&option=" + Uri.EscapeDataString(":input-slave=" + MediaRelay.Register(su, pin));
                         if (!string.IsNullOrEmpty(title)) query += "&option=" + Uri.EscapeDataString(":meta-title=" + title);
                         var (vport, vpw) = VlcLoopbackTarget();
-                        var playGen = Interlocked.Increment(ref _playGen);
+                        var playGen = await BumpPlayGen();
                         var vlcUp = await Movies.EnsureVlcRunning(vport, vpw, req.LocalEndPoint.Address);
                         if (vlcUp != null) { Reply(res, 500, vlcUp); return; }
                         var answer = await VlcRelay.Forward(vport, vpw, new VlcRelay.Checked("status.json", query));
@@ -372,7 +383,7 @@ internal sealed class HttpServer : IDisposable
                         if (PowerWake.ShouldSwallowDiscrete()) { Reply(res, 200, "{\"ok\":true,\"woke\":true}"); return; }
                         using var doc = JsonDocument.Parse(ReadBody(req));
                         var rr = doc.RootElement;
-                        Interlocked.Increment(ref _playGen); // a local play also cancels a pending automatic subtitles-off
+                        await BumpPlayGen(); // a local play also cancels a pending automatic subtitles-off
                         var answer = Movies.Play(
                             Program.MoviesFolder ?? "",
                             rr.GetProperty("path").GetString() ?? "",
