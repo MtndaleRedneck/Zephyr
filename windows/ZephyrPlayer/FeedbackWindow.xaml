@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Zephyr Feedback" Width="520" Height="560"
         Background="#0B0D10" Icon="/ZephyrPlayer;component/assets/icon.ico"
-        WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" ResizeMode="NoResize">
     <Window.Resources>
         <SolidColorBrush x:Key="CardBrush" Color="#1E232B"/>
         <SolidColorBrush x:Key="OrangeBrush" Color="#F97C02"/>

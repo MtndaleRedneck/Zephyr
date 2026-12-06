@@ -230,10 +230,12 @@ namespace ZephyrPlayer
             _home.Closing += (_, ev) =>
             {
                 if (_reallyQuit) return; // real shutdown: let the window die
-                // Settled tray behavior: closing Home hides the app to the tray
-                // instead of exiting; the icon brings it back.
+                // Closing Home (the X) quits the whole app: the process ends, nothing
+                // stays behind in Task Manager. Quit from the tray icon does the same.
+                // Cancel this close and quit on the next dispatch, because a window
+                // cannot be closed from inside its own Closing event.
                 ev.Cancel = true;
-                _home.Hide();
+                Dispatcher.BeginInvoke(new Action(QuitApp));
             };
 
             // Pairing (protocol.md): the gate owns the code's lifetime, one-shot

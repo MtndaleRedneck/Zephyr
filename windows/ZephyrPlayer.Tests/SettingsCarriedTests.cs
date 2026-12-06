@@ -66,6 +66,17 @@ namespace ZephyrPlayer.Tests
         }
 
         [Fact]
+        public void Settings_IsPartOfTheApp_NoTaskbarButtonOfItsOwn()
+        {
+            Sta(() =>
+            {
+                var window = NewWindow(out _);
+                Assert.False(window.ShowInTaskbar);
+                window.Close();
+            });
+        }
+
+        [Fact]
         public void Settings_LivePreview_FollowsSettings()
         {
             Sta(() =>
