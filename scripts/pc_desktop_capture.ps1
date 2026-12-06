@@ -858,7 +858,13 @@ $null = Send-ZephyrOk 'POST' '/control/resume' '{}'
 Start-Sleep -Seconds 5
 $szBar4 = CaptureWindow $hwBar "$env:RUNNER_TEMP/pc-bar-parked.png"
 # Close the real player to return Home, then start again through the phone route.
-[ZWU32]::PostMessage($hwBar, 0x0010, [System.IntPtr]::Zero, [System.IntPtr]::Zero) | Out-Null
+# X now quits the whole app while a movie plays, so Home is reached through the real Back to Movies button.
+$barRoot = [System.Windows.Automation.AutomationElement]::FromHandle($hwBar)
+$homeCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'HomeButton')
+$homeBtn = $null
+for ($hb = 0; $hb -lt 20 -and -not $homeBtn; $hb++) { $homeBtn = $barRoot.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $homeCond); if (-not $homeBtn) { Start-Sleep -Milliseconds 250 } }
+if (-not $homeBtn) { throw "Back to Movies button not found in the player window" }
+$homeBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Start-Sleep -Milliseconds 800
 $null = Send-ZephyrOk 'POST' '/play' '{"url":"http://127.0.0.1:8901/s/tok/1"}'
 Start-Sleep -Seconds 2
