@@ -834,6 +834,7 @@ fun prettyPath(path: String): String {
  *  already-plain messages (pairing errors, BadToken) pass through untouched. */
 internal fun plainPlayerError(e: Exception, fallback: String): String {
     val m = e.message ?: return fallback
+    if (e is Vlc.PcStreamError) return m
     // Typed errors already carry one plain sentence written for him: pass it through.
     if (e is com.zephyr.remote.ZephyrClient.PairFailed || e is com.zephyr.remote.ZephyrClient.BadToken
         || e is com.zephyr.remote.ZephyrClient.ScreenWoke || e is com.zephyr.remote.ZephyrClient.PairingChanged || e is com.zephyr.remote.ZephyrClient.PinUnavailable || e is HelperClient.BadPairCode || e is HelperClient.BadToken || e is HelperClient.Unreachable) return m
