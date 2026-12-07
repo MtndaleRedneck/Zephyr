@@ -4,7 +4,7 @@
 
 **Under development.** Not ready for public use yet. Use BingeMote for now.
 
-A phone remote app and Zephyr Media Player for Windows, plus VLC phone remote support.
+A phone remote app and Zephyr Media Player for Windows, plus VLC phone remote support
 
 ## How it works
 
