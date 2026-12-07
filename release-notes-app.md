@@ -2,6 +2,9 @@
 
 When a movie from your phone will not start, the app now shows the PC's real reason instead of a generic message.
 
+**Fixed**
+- Controlling VLC through the PC and playing a movie from your phone could fail because the app sent the request wrong. It now goes through.
+
 ## Zephyr 1.11.4
 
 The Movies screen now shows the right connection status for the PC, and Settings shows only the PC name.
