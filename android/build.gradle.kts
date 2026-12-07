@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.bingemote"
-    compileSdk = 35
+    compileSdk = 36
     // -PsignedUpgradeTest: build the instrumentation APK against the signed release build (CI signed-upgrade job only).
     testBuildType = if (providers.gradleProperty("signedUpgradeTest").isPresent) "release" else "debug"
 
