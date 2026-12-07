@@ -1,3 +1,7 @@
+## Zephyr 1.12.0
+
+When a movie from your phone will not start, the app now shows the PC's real reason instead of a generic message.
+
 ## Zephyr 1.11.4
 
 The Movies screen now shows the right connection status for the PC, and Settings shows only the PC name.
