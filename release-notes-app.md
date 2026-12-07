@@ -1,3 +1,10 @@
+## Zephyr 1.13.0
+
+Tapping a movie now shows "Starting on your PC..." right away, so you know it is working.
+
+**Improved**
+- A loading card with a spinner appears while the PC opens VLC and starts the movie.
+
 ## Zephyr 1.12.0
 
 When a movie from your phone will not start, the app now shows the PC's real reason instead of a generic message.
