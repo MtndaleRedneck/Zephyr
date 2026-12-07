@@ -59,7 +59,7 @@ internal fun rootArgForMode(helperMode: Boolean, absRoot: String): String =
     if (helperMode) "" else absRoot
 
 @Composable
-fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Unit, demoResumeAsk: Boolean = false, demoPhone: Boolean = false) {
+fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Unit, demoResumeAsk: Boolean = false, demoPhone: Boolean = false, demoStarting: Boolean = false) {
     val scope = rememberCoroutineScope()
     val root = remote.store.moviesPath.trim()
     var path by remember { mutableStateOf(root) }
@@ -108,7 +108,9 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     // Remembered (C17): a recomposition must not force a folder refetch mid-browse.
     var zephyrFolder by remember { mutableStateOf<String?>(null) }
     // In-flight guard: a double-tap must not start two movies (two VLCs, two soundtracks).
-    var starting by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(demoStarting && BuildConfig.DEBUG) }
+    // The row the spinner sits on while the PC starts that movie (no text, just the spinner).
+    var startingPath by remember { mutableStateOf<String?>(if (demoStarting && BuildConfig.DEBUG) "demo://m1" else null) }
     // Pairing token of the PC the shown movie list came from; a play after a re-pair is refused, not sent to the new PC.
     var listedZ by remember { mutableStateOf<Store.ZephyrTarget?>(null) }   // Zephyr listing: the Player the list came from
     var listedVlc by remember { mutableStateOf<Store.HelperVlcSnapshot?>(null) }   // direct-VLC listing: the whole target it came from
@@ -552,6 +554,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     }
 
     fun open(item: BrowseItem) {
+        if (!item.isDir && !starting) startingPath = item.path
         if (origin == Origin.PHONE) {
             when {
                 item.name == ".." -> {
@@ -756,15 +759,25 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                             .padding(vertical = 5.dp),
                         corner = 16.dp,
                     ) {
-                        BrowseRowContent(
-                            name = if (item.name == "..") "Up one folder" else if (item.isDir) item.name else displayName(item.name),
-                            kind = when {
-                                item.name == ".." -> BrowseKind.Up
-                                item.isDir -> BrowseKind.Folder
-                                else -> BrowseKind.Movie
-                            },
-                            detail = if (!item.isDir && item.sizeBytes > 0) formatSize(item.sizeBytes) else null,
-                        )
+                        Box {
+                            BrowseRowContent(
+                                name = if (item.name == "..") "Up one folder" else if (item.isDir) item.name else displayName(item.name),
+                                kind = when {
+                                    item.name == ".." -> BrowseKind.Up
+                                    item.isDir -> BrowseKind.Folder
+                                    else -> BrowseKind.Movie
+                                },
+                                detail = if (!item.isDir && item.sizeBytes > 0) formatSize(item.sizeBytes) else null,
+                            )
+                            if (starting && startingPath == item.path) {
+                                Box(
+                                    Modifier.matchParentSize().background(Color(0x99000000), RoundedCornerShape(16.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = Orange, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -772,23 +785,14 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
 
         Spacer(Modifier.height(12.dp))
     }
-    // Tapping a movie takes a few seconds (the PC may have to open VLC first): say so right away.
+    // While the PC starts the movie the only visual is the spinner on the tapped row; this
+    // invisible layer swallows every other tap so a second movie cannot be started.
     if (starting) {
         Box(
-            Modifier.fillMaxSize().background(Color(0x99000000)).clickable(
+            Modifier.fillMaxSize().clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {},
             ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier.background(Card, RoundedCornerShape(18.dp)).padding(horizontal = 28.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CircularProgressIndicator(color = Orange, modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(14.dp))
-                Text("Starting on your PC...", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
-        }
+        )
     }
     }
     resumeAsk?.let { ask ->
