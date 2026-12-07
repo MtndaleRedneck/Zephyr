@@ -181,7 +181,7 @@ object HelperClient {
     /** One answer from the PC's VLC relay: VLC's JSON text, or a typed failure. The VLC password never leaves the PC. */
     private fun relayCall(path: String, body: JSONObject, connectMs: Int, readMs: Int): String {
         val c = credential()
-        val conn = secureOpen(c.host, c.port, path, c.token, connectMs, readMs)
+        val conn = secureOpen(c.host, c.port, c.token, path, connectMs, readMs)
         try {
             conn.connectTimeout = connectMs
             conn.readTimeout = readMs
