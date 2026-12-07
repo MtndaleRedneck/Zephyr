@@ -3,7 +3,7 @@
 When a movie from your phone will not start, the app now shows the PC's real reason instead of a generic message.
 
 **Fixed**
-- Controlling VLC through the PC and playing a movie from your phone could fail because the app sent the request wrong. It now goes through.
+- Controlling VLC through the PC and playing a movie from your phone did not work in 1.11.3 and 1.11.4. It works again.
 
 ## Zephyr 1.11.4
 
