@@ -1212,7 +1212,7 @@ internal sealed class HelperWindow : Form
     {
         try
         {
-            SelfUpdate.LaunchAndQuit(path);
+            SelfUpdate.LaunchAndQuit(path, 3000);
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -1232,9 +1232,9 @@ internal sealed class HelperWindow : Form
         if (u == null || _downloading) return;
         _downloading = true;
         _checkUpdates.Enabled = false;
-        _updatesResult.Text = "Downloading version " + u.Value.Version + "...";
+        _updatesResult.Text = "Downloading version " + u.Value.Version + ": 0%";
         var upd = u.Value;
-        var progress = new Progress<int>(p => _updatesResult.Text = "Downloading " + p + "%...");
+        var progress = new Progress<int>(p => _updatesResult.Text = "Downloading update: " + p + "%");
         Task.Run(async () =>
         {
             try
@@ -1243,7 +1243,7 @@ internal sealed class HelperWindow : Form
                 Program.Log("Update " + upd.Version + " downloaded and verified; opening the installer.");
                 try { BeginInvoke(new Action(() =>
                 {
-                    _updatesResult.Text = "Checked. Windows will ask for permission once, then the update installs itself.";
+                    _updatesResult.Text = "Installing update. Windows will ask for permission once. Zephyr VLC Remote closes and reopens by itself in a moment.";
                     LaunchUpdate(path);
                 })); } catch { }
             }

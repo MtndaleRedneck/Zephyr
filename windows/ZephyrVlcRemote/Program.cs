@@ -318,7 +318,12 @@ internal static class Program
                 return 0;
             }
             EventWaitHandle? oldQuit = null;
-            try { oldQuit = EventWaitHandle.OpenExisting(QuitEventName); } catch { }
+            // A copy that just started (after an update, or a double click) holds the mutex a moment
+            // before it creates its quit event: give it up to 10 seconds before calling it an old copy.
+            for (var wait = 0; wait < 40 && oldQuit == null; wait++)
+            {
+                try { oldQuit = EventWaitHandle.OpenExisting(QuitEventName); } catch { Thread.Sleep(250); }
+            }
             if (oldQuit == null)
             {
                 Log("An older copy (before 1.1.0) is running - asked him to quit it by hand.");
