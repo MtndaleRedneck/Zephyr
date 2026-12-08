@@ -687,7 +687,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                     Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (sel) OrangeGradient else TileGradient)
+                        .background(if (sel) OrangeGradient else androidx.compose.ui.graphics.Brush.linearGradient(listOf(Card, Card)))
                         .clickable { tapHaptic(view, remote.store.haptics); switchOrigin(o) }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
