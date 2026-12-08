@@ -8,7 +8,7 @@ using MediaPlayer = LibVLCSharp.Shared.MediaPlayer;
 
 namespace ZephyrPlayer.Tests
 {
-    /// <summary>CP2 repair round (Instinct CP2 review 1, subtitle size): which libVLC 3
+    /// <summary>CP2 repair round (subtitle size): which libVLC 3
     /// paths change the subtitle text size, measured in decoded pictures. libVLC renders
     /// into memory (vmem callbacks, 1280x720 RV32) with the app's own subtitle options,
     /// and the probe measures the white text's height and its gap to the picture bottom.

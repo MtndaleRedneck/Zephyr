@@ -68,7 +68,7 @@ class RequestStateTest {
         assertEquals(null, s.withCommit { true })
     }
 
-    /** Tab: the deadline release must NOT wait for an in-flight commit. A commit
+    /** The deadline release must NOT wait for an in-flight commit. A commit
      *  that wins the gate finishes its rename independently; abandonment still
      *  releases socket/count/locks immediately. */
     @Test fun commitWinsThenAbandon_abandonDoesNotWaitForRename() {
