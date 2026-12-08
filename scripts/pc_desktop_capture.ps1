@@ -699,7 +699,7 @@ $tbmp.Save("$env:RUNNER_TEMP/pc-tray-menu.png")
 $tg.Dispose(); $tbmp.Dispose()
 StopZephyr
 
-# 2d) PHONE-START BAR PROOF (Tab evidence ask): playback is started and paused over
+# 2d) PHONE-START BAR PROOF: playback is started and paused over
 # real HTTP with the CI token - NO mouse events at all. The bar must show on start,
 # hide on its own ~3s timer while playing, and stay while paused.
 # C-1: the cursor must NOT sit over the window - a stray mouse-move from the

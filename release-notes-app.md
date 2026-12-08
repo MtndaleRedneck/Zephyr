@@ -2,6 +2,12 @@
 
 Dialogs, text fields, error text, tiles and corners now match the shared design: rounded dialogs with an accent Update button, rounded text fields and found-PC outline, a softer red for error text, and raised tiles.
 
+**Improved**
+- Pairing finishes by itself once the first check succeeds, and lands on the PC screen, Connected.
+- The back tile on sub-screens sits at the screen edge, like the other apps.
+- Tapping a PC or phone tile in Movies gives the press vibration.
+- The streaming notification is now silent and stays out of the status bar.
+
 ## Zephyr 1.13.1
 
 Text on accent buttons, including the selected Movies tab, is now always the same dark color for every accent, and muted text matches the shared design.

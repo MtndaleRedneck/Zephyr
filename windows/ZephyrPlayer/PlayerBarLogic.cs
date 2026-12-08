@@ -34,7 +34,7 @@ namespace ZephyrPlayer
         /// <summary>Index of the chip showing [rate], or -1 (a fine-slider value).</summary>
         public static int ChipIndex(double rate) => Array.FindIndex(SpeedChips, c => Math.Abs(c - rate) < 0.001);
 
-        // ---------- fullscreen pill (render 03, Instinct U2) ----------
+        // ---------- fullscreen pill ----------
 
         /// <summary>The pill: at most 780 px wide, 28 px above the bottom, never wider than the
         /// window minus a 20 px gap each side. Laid out and drawn at 1:1 in both modes.</summary>
@@ -93,7 +93,7 @@ namespace ZephyrPlayer
         public static string SubtitleSizeName(string size) => size == "S" ? "Small" : size == "L" ? "Large" : "Medium";
 
         /// <summary>Title of the restart popup shown when the subtitle size changes
-        /// (Instinct CP2 round 4: the approved restart-to-take-effect fallback).</summary>
+        /// (The approved restart-to-take-effect fallback).</summary>
         public const string SubtitleRestartTitle = "Subtitle size saved";
 
         /// <summary>The restart popup's words. libVLC 3 reads the size only when Zephyr

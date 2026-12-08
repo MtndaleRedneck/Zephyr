@@ -513,7 +513,7 @@ namespace ZephyrPlayer.Tests
             Assert.NotNull(app);
         }
 
-        // ---------- CP2 repair round (Instinct CP2 review 1) ----------
+        // ---------- CP2 repair round ----------
 
         private static string ClipMkvUrl => new Uri(Path.Combine(AppContext.BaseDirectory, "fixtures", "clip.mkv")).AbsoluteUri;
 
