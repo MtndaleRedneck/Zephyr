@@ -108,7 +108,7 @@ namespace ZephyrPlayer.Tests
                 var preview = (PlaybackPreview)((ContentControl)window.FindName("BarPreview")!).Content;
                 string Text(string name) => ((TextBlock)preview.FindName(name)!).Text;
                 Color Ring(string name) => ((SolidColorBrush)((System.Windows.Shapes.Shape)preview.FindName(name)!).Stroke).Color;
-                var white = Color.FromRgb(0xF0, 0xF2, 0xF5);
+                var white = Color.FromRgb(0xF5, 0xF5, 0xF7);
                 Assert.Equal("10s", Text("SkipBackLabel"));
                 Assert.Equal("30s", Text("SecondarySkipBackLabel"));
                 Assert.Equal(white, Ring("SkipBackRing"));

@@ -5,13 +5,13 @@ namespace ZephyrPlayer.Tests
     public class FullscreenBarWidthTests
     {
         [Theory]
-        [InlineData(1920, 780)]
-        [InlineData(3840, 780)]
-        [InlineData(1400, 780)]
-        [InlineData(800, 752)]
-        [InlineData(700, 652)]
+        [InlineData(1920, 880)]
+        [InlineData(3840, 880)]
+        [InlineData(1400, 770)]
+        [InlineData(800, 480)]
+        [InlineData(700, 480)]
         [InlineData(400, 352)]
-        public void Width_IsCappedAt780_ButNeverWiderThanAvailableMinusMargins(double available, double expected)
+        public void Width_FollowsTheWindow_Between480And880_AndNeverWiderThanAvailableMinusMargins(double available, double expected)
             => Assert.Equal(expected, MainWindow.BarWidth(available), 3);
 
         [Fact]

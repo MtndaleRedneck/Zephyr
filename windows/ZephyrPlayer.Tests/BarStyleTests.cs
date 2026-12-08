@@ -67,13 +67,15 @@ namespace ZephyrPlayer.Tests
                 Assert.Equal(0, Grid.GetColumn(volumeStack));
                 // Unset default is "original" (2.0.2): the primary rings take the default ring colour, not orange.
                 Assert.Equal("original", settings.BarColorStyle);
-                Assert.Equal(Color.FromRgb(0xF0, 0xF2, 0xF5), StrokeOf((System.Windows.Shapes.Shape)w.FindName("SkipBackRing")!));
-                // 2.0.2 "original": orange secondary arrows and labels, orange Play ring with the 10 % tint.
-                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), StrokeOf((System.Windows.Shapes.Shape)w.FindName("SecondarySkipBackIcon")!));
-                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), StrokeOf((System.Windows.Shapes.Shape)w.FindName("SecondarySkipForwardIcon")!));
-                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), StrokeOf((System.Windows.Shapes.Shape)w.FindName("PlayRing")!));
-                Assert.Equal(Color.FromArgb(0x1A, 0xF9, 0x7C, 0x02), ((SolidColorBrush)((System.Windows.Shapes.Shape)w.FindName("PlayRing")!).Fill).Color);
-                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), ((SolidColorBrush)((TextBlock)w.FindName("SecondarySkipBackLabel")!).Foreground).Color);
+                Assert.Equal(Color.FromRgb(0xF5, 0xF5, 0xF7), StrokeOf((System.Windows.Shapes.Shape)w.FindName("SkipBackRing")!));
+                // Default is quiet: secondary arrows and labels in the text colour; Play is the accent ombre disc.
+                Assert.Equal(Color.FromRgb(0xF5, 0xF5, 0xF7), StrokeOf((System.Windows.Shapes.Shape)w.FindName("SecondarySkipBackIcon")!));
+                Assert.Equal(Color.FromRgb(0xF5, 0xF5, 0xF7), StrokeOf((System.Windows.Shapes.Shape)w.FindName("SecondarySkipForwardIcon")!));
+                var playFill = Assert.IsType<LinearGradientBrush>(((System.Windows.Shapes.Shape)w.FindName("PlayRing")!).Fill); // filled disc: accent ombre
+                Assert.Equal(Color.FromRgb(0xFA, 0x96, 0x35), playFill.GradientStops[0].Color);
+                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), playFill.GradientStops[1].Color);
+                Assert.Equal(Colors.Transparent, StrokeOf((System.Windows.Shapes.Shape)w.FindName("PlayRing")!));
+                Assert.Equal(Color.FromRgb(0xF5, 0xF5, 0xF7), ((SolidColorBrush)((TextBlock)w.FindName("SecondarySkipBackLabel")!).Foreground).Color);
             });
         }
 
@@ -99,11 +101,13 @@ namespace ZephyrPlayer.Tests
                 Assert.Equal("1m", ((TextBlock)w.FindName("SecondarySkipBackLabel")!).Text);
                 Assert.Equal("1m", ((TextBlock)w.FindName("SecondarySkipForwardLabel")!).Text);
                 // Secondary icons are double-triangles (fill restyles, no ring).
-                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), ((SolidColorBrush)((System.Windows.Shapes.Shape)w.FindName("SecondarySkipForwardIcon")!).Stroke).Color);
+                Assert.Equal(Color.FromRgb(0xF5, 0xF5, 0xF7), ((SolidColorBrush)((System.Windows.Shapes.Shape)w.FindName("SecondarySkipForwardIcon")!).Stroke).Color);
                 // Filled play/pause = colored DISC: the design fills the ring and
                 // clears its stroke (hollow keeps the stroke instead). Assert the
                 // filled semantics, not the hollow one.
-                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), ((SolidColorBrush)((System.Windows.Shapes.Shape)w.FindName("PlayRing")!).Fill).Color);
+                var playFill = Assert.IsType<LinearGradientBrush>(((System.Windows.Shapes.Shape)w.FindName("PlayRing")!).Fill); // filled disc: accent ombre
+                Assert.Equal(Color.FromRgb(0xFA, 0x96, 0x35), playFill.GradientStops[0].Color);
+                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), playFill.GradientStops[1].Color);
                 Assert.Equal(Colors.Transparent, StrokeOf((System.Windows.Shapes.Shape)w.FindName("PlayRing")!));
                 Assert.Equal(Visibility.Collapsed, ((UIElement)w.FindName("SpeedButton")!).Visibility);
                 Assert.Equal(Visibility.Collapsed, ((UIElement)w.FindName("SleepButton")!).Visibility);
@@ -118,13 +122,13 @@ namespace ZephyrPlayer.Tests
                 Color Ring() => StrokeOf((System.Windows.Shapes.Shape)w.FindName("SkipBackRing")!);
                 Color Label() => ((SolidColorBrush)((TextBlock)w.FindName("SkipBackLabel")!).Foreground).Color;
                 Color Sec() => StrokeOf((System.Windows.Shapes.Shape)w.FindName("SecondarySkipBackIcon")!);
-                var orange = Color.FromRgb(0xF9, 0x7C, 0x02); var white = Color.FromRgb(0xF0, 0xF2, 0xF5);
+                var orange = Color.FromRgb(0xF9, 0x7C, 0x02); var white = Color.FromRgb(0xF5, 0xF5, 0xF7);
                 void Pick(string style) { settings.BarColorStyle = style; w.Dispatcher.Invoke(new Action(() => { }), System.Windows.Threading.DispatcherPriority.SystemIdle); }
                 Pick("orange"); Assert.Equal(orange, Ring()); Assert.Equal(orange, Label()); Assert.Equal(orange, Sec());
                 Pick("white"); Assert.Equal(white, Ring()); Assert.Equal(white, Label()); Assert.Equal(white, Sec());
                 Pick("twotone"); Assert.Equal(orange, Ring()); Assert.Equal(white, Label()); Assert.Equal(orange, Sec());
                 Pick("inverse"); Assert.Equal(white, Ring()); Assert.Equal(orange, Label()); Assert.Equal(white, Sec());
-                Pick("original"); Assert.Equal(white, Ring()); Assert.Equal(white, Label()); Assert.Equal(orange, Sec());
+                Pick("original"); Assert.Equal(white, Ring()); Assert.Equal(white, Label()); Assert.Equal(white, Sec());
             });
         }
     }
