@@ -199,11 +199,11 @@ fun Modifier.headerContainer(): Modifier = this
     .semantics { testTagsAsResourceId = true }
     .testTag("screen_header")
 
-/** The one header every sub-screen uses: 12dp / 44dp / 12dp, back tile at the 16dp edge, title centred on it. */
+/** The one header every sub-screen uses: 12dp / 48dp / 12dp, back tile at the 16dp edge, title centred on it. */
 @Composable
 fun ScreenHeader(title: String, fontSize: androidx.compose.ui.unit.TextUnit = 20.sp, hapticsOn: Boolean? = null, edge: androidx.compose.ui.unit.Dp = 16.dp, matchHomeRow: Boolean = false, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().headerContainer().padding(horizontal = edge).padding(top = 12.dp, bottom = 8.dp).heightIn(min = 48.dp),
+        Modifier.fillMaxWidth().headerContainer().padding(horizontal = edge).padding(top = 12.dp, bottom = 12.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderIconButton(onBack, hapticsOn) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextC) }
