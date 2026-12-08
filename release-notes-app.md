@@ -1,3 +1,7 @@
+## Zephyr 1.13.2
+
+Dialogs, text fields, error text, tiles and corners now match the shared design: rounded dialogs with an accent Update button, rounded text fields and found-PC outline, a softer red for error text, and raised tiles.
+
 ## Zephyr 1.13.1
 
 Text on accent buttons, including the selected Movies tab, is now always the same dark color for every accent, and muted text matches the shared design.
