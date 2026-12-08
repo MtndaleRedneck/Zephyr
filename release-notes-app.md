@@ -1,3 +1,8 @@
+## Zephyr 1.13.3
+
+**Fixed**
+- In Movies, the inactive PC or Phone button no longer pokes out from behind the selected one.
+
 ## Zephyr 1.13.2
 
 Dialogs, text fields, error text, tiles and corners now match the shared design: rounded dialogs with an accent Update button, rounded text fields and found-PC outline, a softer red for error text, and raised tiles.
