@@ -61,6 +61,9 @@ namespace ZephyrPlayer
             public ImageSource? Peek { get => _peek; set { _peek = value; PropertyChanged?.Invoke(this, new(nameof(Peek))); } }
             private ImageSource? _thumb;
             public ImageSource? Thumb { get => _thumb; set { _thumb = value; PropertyChanged?.Invoke(this, new(nameof(Thumb))); } }
+            // Folders draw as one slim full-width row; the window sets this from the real list width.
+            private double _folderWidth = 600;
+            public double FolderWidth { get => _folderWidth; set { _folderWidth = value; PropertyChanged?.Invoke(this, new(nameof(FolderWidth))); } }
             public event PropertyChangedEventHandler? PropertyChanged;
         }
 
@@ -91,7 +94,18 @@ namespace ZephyrPlayer
             Unloaded += (_, __) => UpdateState.Changed -= onUpdate;
             RefreshUpdateNotice();
             Closed += (_, __) => statusTimer.Stop();
+            MovieList.SizeChanged += (_, __) => UpdateFolderWidths();
             Refresh();
+        }
+
+        /// <summary>Folder rows span the list: each folder entry gets the real viewport width
+        /// (minus its item margin and the scrollbar) so the slim row reaches edge to edge.</summary>
+        private void UpdateFolderWidths()
+        {
+            if (MovieList == null || MovieList.ActualWidth < 240) return;
+            var w = MovieList.ActualWidth - 26;
+            foreach (var e in _all)
+                if (e.Dir && Math.Abs(e.FolderWidth - w) > 0.5) e.FolderWidth = w;
         }
 
         private string _lastFolder = "";
@@ -200,8 +214,10 @@ namespace ZephyrPlayer
         // push the command row - and with it the header's right-hand controls - off the window.
         private const double CrumbMaxWidth = 220;
         private readonly List<FrameworkElement> _crumbParts = new();
-        private string _crumbFolder = "";
 
+        /// <summary>Friendly breadcrumb: folder names only, starting at the movies folder - never
+        /// the raw path above it. The full path still exists in RootPrefix (pure, test-covered) for
+        /// any surface that needs it, but the bar itself shows names only.</summary>
         private void BuildBreadcrumb(string folder)
         {
             var crumbs = new List<Crumb>
@@ -215,13 +231,6 @@ namespace ZephyrPlayer
                 crumbs.Add(new Crumb(part, rel));
             }
             _crumbParts.Clear();
-            foreach (var prefix in RootPrefix(folder))
-                _crumbParts.Add(new System.Windows.Controls.TextBlock
-                {
-                    Text = prefix, Foreground = (Brush)FindResource("MutedBrush"), FontSize = 13,
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0),
-                    MaxWidth = CrumbMaxWidth, TextTrimming = TextTrimming.CharacterEllipsis,
-                });
             for (var i = 0; i < crumbs.Count; i++)
             {
                 var crumb = crumbs[i];
@@ -237,10 +246,6 @@ namespace ZephyrPlayer
                 b.Click += (_, __) => NavigateTo(crumb.Rel, pushHistory: true);
                 _crumbParts.Add(b);
             }
-            var full = folder.TrimEnd(Path.DirectorySeparatorChar);
-            if (_currentRel.Length > 0) full = Path.Combine(full, _currentRel.Replace('/', Path.DirectorySeparatorChar));
-            _crumbFolder = full;
-            Breadcrumb.ToolTip = full;
             FitBreadcrumb();
         }
 
@@ -268,7 +273,7 @@ namespace ZephyrPlayer
         private System.Windows.Controls.TextBlock MakeDots() => new()
         {
             Text = "...", Foreground = (Brush)FindResource("MutedBrush"), FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0), ToolTip = _crumbFolder,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0),
         };
 
         /// <summary>Width the trail may use: the command row minus every other control in it.</summary>
@@ -332,6 +337,7 @@ namespace ZephyrPlayer
             CountText.Text = Plural(entries.Count(e => e.Dir), "folder") + " · " + Plural(entries.Count(e => !e.Dir), "video");
             _all = entries;
             ApplySearch();
+            UpdateFolderWidths();
             BackButton.IsEnabled = _backStack.Count > 0;
             UpButton.IsEnabled = rel.Length > 0;
             LoadThumbnails(root, entries);

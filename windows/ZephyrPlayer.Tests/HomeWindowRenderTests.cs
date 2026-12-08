@@ -97,8 +97,8 @@ namespace ZephyrPlayer.Tests
                     {
                         if (px[i] > 60 || px[i + 1] > 60 || px[i + 2] > 60) lit++;
                     }
-                    var bgAt = (600 * 940 + 600) * 4; // B,G,R,A: exactly the intended AppBgBrush #0B0D10, opaque (not transparent/black by accident)
-                    Assert.True(px[bgAt] == 0x10 && px[bgAt + 1] == 0x0D && px[bgAt + 2] == 0x0B && px[bgAt + 3] == 0xFF, $"window fill is {px[bgAt + 2]:X2}{px[bgAt + 1]:X2}{px[bgAt]:X2}/{px[bgAt + 3]:X2}, expected 0B0D10 opaque");
+                    var bgAt = (600 * 940 + 600) * 4; // B,G,R,A: exactly the intended AppBgBrush #1B1B1E, opaque (not transparent/black by accident)
+                    Assert.True(px[bgAt] == 0x1E && px[bgAt + 1] == 0x1B && px[bgAt + 2] == 0x1B && px[bgAt + 3] == 0xFF, $"window fill is {px[bgAt + 2]:X2}{px[bgAt + 1]:X2}{px[bgAt]:X2}/{px[bgAt + 3]:X2}, expected 1B1B1E opaque");
                     Assert.True(lit > 4000, $"lit pixels {lit} - home grid not rendered");
                     // No horizontal overflow: a single long folder name (this fixture's 36-char
                     // temp-dir segment) must ellipsize, never push the row's right-hand controls

@@ -1,23 +1,6 @@
 <UserControl x:Class="ZephyrPlayer.PairingPanel" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
       <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries>
-        <Style x:Key="OrangeButton" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource OrangeBrush}"/>
-            <Setter Property="Foreground" Value="#0B0D10"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="14,7"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <Style x:Key="LinkButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
@@ -48,14 +31,14 @@
                     </Grid.ColumnDefinitions>
                     <Grid Grid.Column="0">
                         <TextBox x:Name="PhoneNameBox" AutomationProperties.AutomationId="PhoneNameBox" AutomationProperties.Name="Phone name" VerticalContentAlignment="Center"
-                                 Background="#0B0D10" Foreground="{StaticResource TextBrush}" BorderThickness="0"
+                                 Background="{StaticResource FieldBrush}" Foreground="{StaticResource TextBrush}" BorderThickness="0"
                                  Padding="10,7" FontSize="13" MaxLength="40"
                                  TextChanged="OnPhoneNameChanged"/>
 
                         <TextBlock x:Name="PhoneNameHint" Text="Type a name to pair" IsHitTestVisible="False"
-                                   Foreground="#6E6E76" VerticalAlignment="Center" Margin="11,0,0,0"/>
+                                   Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="11,0,0,0"/>
                     </Grid>
-                    <Button x:Name="PairButton" Grid.Column="1" Style="{StaticResource OrangeButton}" Content="Pair" Click="OnPair" Margin="12,0,0,0" AutomationProperties.AutomationId="PairButton"/>
+                    <Button x:Name="PairButton" Grid.Column="1" Style="{StaticResource AccentButton}" Content="Pair" Click="OnPair" Margin="12,0,0,0" AutomationProperties.AutomationId="PairButton"/>
                 </Grid>
                 <StackPanel x:Name="CodePanel" Visibility="Collapsed" Margin="0,10,0,0">
                     <TextBlock Text="Enter this code in the Zephyr app on your phone. Works once, for 10 minutes." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
@@ -103,7 +86,7 @@
         <!-- Status -->
         <Border x:Name="WarningPanel" Background="{StaticResource CardBrush}" CornerRadius="12" Padding="14,10">
             <DockPanel LastChildFill="True">
-                <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#4CAF50" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="{StaticResource OkGreenBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <TextBlock x:Name="StatusText" Text="" Foreground="{StaticResource TextBrush}" FontSize="12" TextWrapping="Wrap"/>
             </DockPanel>
         </Border>
