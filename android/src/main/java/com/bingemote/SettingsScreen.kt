@@ -315,18 +315,6 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(14.dp))
 
-        SettingsSection("Phone can't connect?") {
-            Text(
-                // Per source (S3): the tip names the app you actually use.
-                if (store.selectedSource == Source.ZEPHYR)
-                    "Open Zephyr Player on the PC and check both are on the same Wi-Fi."
-                else
-                    "Open Zephyr VLC Remote on the PC and check both are on the same Wi-Fi.",
-                color = TextC, fontSize = 14.sp,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-
         SettingsSection("Accent color") {
             val accentView = androidx.compose.ui.platform.LocalView.current
             // Saved as a colour, so the order here is free to change. Two rows of four.
@@ -353,6 +341,18 @@ fun SettingsScreen(
                     if (row.size < 4) Spacer(Modifier.weight((4 - row.size) / 2f))
                 }
             }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        SettingsSection("Phone can't connect?") {
+            Text(
+                // Per source (S3): the tip names the app you actually use.
+                if (store.selectedSource == Source.ZEPHYR)
+                    "Open Zephyr Player on the PC and check both are on the same Wi-Fi."
+                else
+                    "Open Zephyr VLC Remote on the PC and check both are on the same Wi-Fi.",
+                color = TextC, fontSize = 14.sp,
+            )
         }
         Spacer(Modifier.height(14.dp))
 

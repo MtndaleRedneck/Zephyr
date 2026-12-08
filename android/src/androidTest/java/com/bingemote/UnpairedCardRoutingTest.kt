@@ -63,8 +63,8 @@ class UnpairedCardRoutingTest {
         assertNotNull("pairing must open straight on Find your PC like the VLC pairing", device.wait(Until.findObject(By.text("Find your PC")), 10000))
         assertNull("no instruction page before Find your PC", device.findObject(By.text("Zephyr Player is open")))
         device.executeShellCommand("screencap -p /sdcard/unpaired-card-pairing.png")
-        device.wait(Until.findObject(By.text("Cancel")), 5000)!!.click()
-        assertNotNull("Cancel did not return to Home", device.wait(Until.findObject(By.text("Zephyr PC isn't paired")), 10000))
+        device.wait(Until.findObject(By.desc("Back")), 5000)!!.click()
+        assertNotNull("Back did not return to Home", device.wait(Until.findObject(By.text("Zephyr PC isn't paired")), 10000))
         device.executeShellCommand("screencap -p /sdcard/unpaired-card-back-home.png")
     }
 
@@ -78,13 +78,13 @@ class UnpairedCardRoutingTest {
         assertNotNull(device.wait(Until.findObject(By.text("Set up Zephyr Player")), 10000))
         device.pressBack()
         assertNotNull("system Back did not return to Home", device.wait(Until.findObject(By.text("Zephyr PC isn't paired")), 10000))
-        // Now the Settings route: the flag must not be stale, Cancel goes to Settings.
+        // Now the Settings route: the flag must not be stale, the Back tile goes to Settings.
         device.wait(Until.findObject(By.desc("Settings")), 5000)!!.click()
         assertNotNull("Settings not opened", device.wait(Until.findObject(By.text("Settings")), 10000))
         device.wait(Until.findObject(By.text("Zephyr PC")), 5000)!!.click()
         assertNotNull("Zephyr pairing not opened from Settings", device.wait(Until.findObject(By.text("Set up Zephyr Player")), 10000))
-        device.wait(Until.findObject(By.text("Cancel")), 5000)!!.click()
-        assertNotNull("Cancel from the Settings route must return to Settings, not Home", device.wait(Until.findObject(By.text("Connected Sources")), 10000))
+        device.wait(Until.findObject(By.desc("Back")), 5000)!!.click()
+        assertNotNull("Back from the Settings route must return to Settings, not Home", device.wait(Until.findObject(By.text("Connected Sources")), 10000))
     }
 
     @Test fun vlcCardOpensVlcPairing() {

@@ -26,11 +26,12 @@ import androidx.compose.ui.unit.sp
  * the only repair action - pair again. Not a wizard: everything is already set up, so
  * there is nothing to step through. */
 @Composable
-fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Unit, onPairAgain: () -> Unit) {
+fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Unit, onPairAgain: () -> Unit, zephyr: Boolean = remote.shownSource == Source.ZEPHYR) {
     val store = remote.store
-    val zephyr = remote.shownSource == Source.ZEPHYR
-    val paired = remote.pairedForSelected()
-    val unreachable = if (zephyr) remote.unreachable else !remote.pcReachable
+    // The row that opened this screen decides which PC it describes (the Zephyr PC row opens it too).
+    val paired = if (zephyr) remote.zephyrPaired else remote.vlcPaired
+    // Reachability is polled for the shown source only; for the other PC a saved pairing reads as Connected.
+    val unreachable = if (zephyr != (remote.shownSource == Source.ZEPHYR)) false else if (zephyr) remote.unreachable else !remote.pcReachable
     val connected = paired && !unreachable
     Column(Modifier.fillMaxSize().background(Bg).verticalScroll(scrollState).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         ScreenHeader("Your PC", edge = 0.dp, matchHomeRow = true, onBack = onBack)

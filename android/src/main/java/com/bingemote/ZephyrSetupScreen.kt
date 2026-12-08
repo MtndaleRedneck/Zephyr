@@ -133,18 +133,22 @@ fun ZephyrSetupScreen(
     // Re-entry with a saved pairing opens on the form: Back leaves (like the VLC setup). Only the first-run wizard walks 2 -> 1.
     BackHandler { if (step > 1 && entryStep == 1) { step -= 1; error = null } else onCancel() }
 
+    // A good first check finishes the pairing by itself: close this screen (the caller lands on the PC screen, Connected).
+    // Failures keep the card with Try again / Continue. Debug demo states never auto-close.
+    LaunchedEffect(pairedName, checkState) {
+        if (demo.isEmpty() && pairedName != null && checkState == PairCheck.Ok) onDone()
+    }
+
     Column(
-        Modifier.fillMaxSize().background(Bg).verticalScroll(demoScroll).padding(16.dp), // 16dp like BingeMote's setup
+        // Design file: 16dp sides, shared header row, 16dp below the last card, no extra spacers.
+        Modifier.fillMaxSize().background(Bg).verticalScroll(demoScroll).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        Spacer(Modifier.height(24.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Set up Zephyr Player", color = TextC, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            androidx.compose.material3.TextButton(onClick = onCancel) { Text("Cancel", color = AccentText) }
-        }
-        Spacer(Modifier.height(18.dp))
+        ScreenHeader("Set up Zephyr Player", edge = 0.dp, matchHomeRow = true, onBack = onCancel)
+        Spacer(Modifier.height(6.dp))
 
         run {
-            SetupCard {
+            // Once paired, the confirmation is the whole screen: no form to scroll past.
+            if (pairedName == null) SetupCard {
                 Text("Find your PC", color = TextC, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 OrangeButton(if (scanning) "Looking\u2026" else "Find my PC", enabled = !scanning, onClick = { scan() })
@@ -202,7 +206,7 @@ fun ZephyrSetupScreen(
                 }
                 SetupMessage(discoveryMessage, true)
             }
-            if (chosen != null) {
+            if (chosen != null && pairedName == null) {
                 Spacer(Modifier.height(14.dp))
                 SetupCard {
                     Text("Pair", color = TextC, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -228,7 +232,6 @@ fun ZephyrSetupScreen(
                 }
             }
             if (pairedName != null) {
-                Spacer(Modifier.height(14.dp))
                 SetupCard {
                     // A 401 on the first status check means the Player did not accept this token: no check mark, no "Paired" claim.
                     Text(if (checkState == PairCheck.BadToken) "Couldn't confirm pairing with $pairedName" else "\u2713 Paired with $pairedName", color = TextC, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -245,8 +248,10 @@ fun ZephyrSetupScreen(
                         }
                         else -> {}
                     }
-                    Spacer(Modifier.height(10.dp))
-                    OrangeButton("Continue", onClick = onDone)
+                    if (checkState == PairCheck.BadToken || checkState == PairCheck.CouldntCheck) {
+                        Spacer(Modifier.height(10.dp))
+                        OrangeButton("Continue", onClick = onDone)
+                    }
                 }
             }
             // No bottom Back button: Cancel (top) and system Back still work (BingeMote 1.12.14).

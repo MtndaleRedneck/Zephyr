@@ -155,6 +155,9 @@ class MainActivity : ComponentActivity() {
             val navigationScope = rememberCoroutineScope()
             // Pairing opened from the Home "not paired" card returns to Home, not to Settings.
             var pairFromHome by remember { mutableStateOf(false) }
+            // Which PC the PC screen describes (the VLC PC row and the Zephyr PC row both open it), and whether this is the first-ever setup.
+            var yourPcZephyr by remember { mutableStateOf(remote.shownSource == Source.ZEPHYR) }
+            var firstRun by remember { mutableStateOf(!store.setupDone) }
             // Any way back to Home or Settings (system Back included) clears the pairing-origin flag.
             LaunchedEffect(current.value) { if (current.value == "main" || current.value == "settings") pairFromHome = false }
             fun openSettings(resetScroll: Boolean = false) {
@@ -187,8 +190,14 @@ class MainActivity : ComponentActivity() {
                     "setup" -> SetupScreen(
                         remote,
                         setupScroll,
-                        onDone = { pairFromHome = false; store.selectedSource = Source.VLC; remote.start(); current.value = "main" },
-                        onCancel = if (store.setupDone || (BuildConfig.DEBUG && intent.hasExtra("setupcancel"))) ({ if (pairFromHome) { pairFromHome = false; current.value = "main" } else openSettings() }) else null,
+                        onDone = {
+                            // First setup, or pairing started from Home: back to Home. Otherwise: the PC screen, showing Connected.
+                            val toHome = firstRun || pairFromHome
+                            firstRun = false; pairFromHome = false
+                            store.selectedSource = Source.VLC; remote.start()
+                            if (toHome) current.value = "main" else { yourPcZephyr = false; current.value = "yourpc" }
+                        },
+                        onCancel = if (store.setupDone || (BuildConfig.DEBUG && intent.hasExtra("setupcancel"))) ({ if (pairFromHome) { pairFromHome = false; current.value = "main" } else if (remote.vlcPaired) { yourPcZephyr = false; current.value = "yourpc" } else openSettings() }) else null,
                         demoVlcPending = BuildConfig.DEBUG && intent.hasExtra("vlcpending"),
                         demoPair = BuildConfig.DEBUG && intent.hasExtra("pairdemo"),
                         demoPreselect = BuildConfig.DEBUG && intent.hasExtra("pairdemoselect"),
@@ -214,9 +223,10 @@ class MainActivity : ComponentActivity() {
                         settingsScroll,
                         pickerListState,
                         onBack = { current.value = "main" },
-                        onRepair = { openFromTop("yourpc", yourpcScroll) },
+                        onRepair = { yourPcZephyr = false; openFromTop("yourpc", yourpcScroll) },
                         onFeedback = { openFromTop("feedback", feedbackScroll) },
-                        onZephyrSetup = { current.value = "setup-zephyr" },
+                        // Already paired: open the PC screen on Connected first; only an unpaired Zephyr PC goes straight to Find your PC.
+                        onZephyrSetup = { if (remote.zephyrPaired) { yourPcZephyr = true; openFromTop("yourpc", yourpcScroll) } else current.value = "setup-zephyr" },
                     )
                     // Zephyr Player pairing is its OWN screen: separate
                     // screen for Zephyr, separate screen for VLC - never inline.
@@ -225,13 +235,14 @@ class MainActivity : ComponentActivity() {
                         onDone = {
                             if (!store.setupDone) {
                                 store.setupDone = true
+                                firstRun = false
                                 store.selectedSource = Source.ZEPHYR
                                 remote.start()
                                 current.value = "main"
                             } else if (pairFromHome) { pairFromHome = false; current.value = "main" }
-                            else current.value = "settings"
+                            else { yourPcZephyr = true; current.value = "yourpc" }
                         },
-                        onCancel = { if (pairFromHome) { pairFromHome = false; current.value = "main" } else current.value = "settings" },
+                        onCancel = { if (pairFromHome) { pairFromHome = false; current.value = "main" } else if (remote.zephyrPaired) { yourPcZephyr = true; current.value = "yourpc" } else current.value = "settings" },
                     )
                     // CI screenshot state (debug builds only): the Zephyr setup screen,
                     // captured under the historical "settings-pair" shot name.
@@ -271,7 +282,8 @@ class MainActivity : ComponentActivity() {
                         remote,
                         yourpcScroll,
                         onBack = { openSettings() },
-                        onPairAgain = { if (remote.shownSource == Source.ZEPHYR) { pairFromHome = false; current.value = "setup-zephyr" } else openFromTop("setup", setupScroll) },
+                        onPairAgain = { if (yourPcZephyr) { pairFromHome = false; current.value = "setup-zephyr" } else openFromTop("setup", setupScroll) },
+                        zephyr = yourPcZephyr,
                     )
                     "feedback" -> FeedbackScreen(remote, feedbackScroll) { openSettings() }
                     else -> MainScreen(
