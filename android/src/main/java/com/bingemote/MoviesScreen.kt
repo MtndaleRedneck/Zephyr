@@ -676,7 +676,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(16.dp))   // same radius as the folder and file rows below
+                .clip(RoundedCornerShape(14.dp))   // same radius as the folder and file rows below
                 .background(Card),
         ) {
             listOf(Origin.PC, Origin.PHONE).forEach { o ->
@@ -684,7 +684,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 Box(
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(if (sel) OrangeGradient else TileGradient)
                         .clickable { switchOrigin(o) }
                         .padding(vertical = 10.dp),
@@ -772,7 +772,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                             )
                             if (starting && startingPath == item.path) {
                                 Box(
-                                    Modifier.matchParentSize().background(Color(0x73000000), RoundedCornerShape(16.dp)),
+                                    Modifier.matchParentSize().background(Color(0x73000000), RoundedCornerShape(14.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     RowSpinner()

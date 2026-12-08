@@ -158,8 +158,9 @@ fun ZephyrSetupScreen(
                     PressTile(
                         onTap = { chosen = DiscoveredHelper(h.host, h.port, h.name); manualHost = ""; code = ""; pairedName = null; error = null },
                         background = if (isSel) OrangeGradient else CardGradient,
+                        corner = 14.dp,
                         modifier = Modifier.fillMaxWidth().height(52.dp)
-                            .then(if (isSel) Modifier else Modifier.border(1.dp, Orange, androidx.compose.foundation.shape.RoundedCornerShape(16.dp))),
+                            .then(if (isSel) Modifier else Modifier.border(1.dp, Orange, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))),
                     ) {
                         Text(
                             "${h.name}  (${h.host})",
