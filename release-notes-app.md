@@ -1,3 +1,7 @@
+## Zephyr 1.13.1
+
+Text on accent buttons, including the selected Movies tab, is now always the same dark color for every accent, and muted text matches the shared design.
+
 ## Zephyr 1.13.0
 
 Tapping a movie now shows a small spinner on it right away, so you know it is working.
