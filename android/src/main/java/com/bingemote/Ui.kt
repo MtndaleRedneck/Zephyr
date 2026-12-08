@@ -239,7 +239,7 @@ fun HeaderIconButton(onClick: () -> Unit, hapticsOn: Boolean? = null, startPad: 
             .clip(RoundedCornerShape(16.dp))
             .background(HeaderBtn)
             .onFocusChanged { headerFocused = it.isFocused }
-            .border(2.dp, if (headerFocused) TextC else Color.Transparent, RoundedCornerShape((32f / 3f).dp))
+            .border(2.dp, if (headerFocused) TextC else Color.Transparent, RoundedCornerShape(16.dp))
             .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
                 tapHaptic(view, haptics)
                 onClick()

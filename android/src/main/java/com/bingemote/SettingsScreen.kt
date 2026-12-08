@@ -140,7 +140,7 @@ fun SettingsScreen(
         // Same bar as Home and Movies: 12dp above, 44dp row, 12dp below (68dp).
         ScreenHeader("Settings", hapticsOn = haptics, edge = 0.dp, matchHomeRow = true, onBack = onBack)
         if (store.secureStoreBroken) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(
                     "Your saved sign-ins couldn't be opened this time (secure storage problem). Nothing was deleted. Close and reopen the app; new pairings can't be saved until this clears.",
                     color = ErrorRed, fontSize = 13.sp, lineHeight = 18.sp,
@@ -220,7 +220,7 @@ fun SettingsScreen(
             }
             else store.moviesPath.ifBlank { "Not set yet. Tap Browse PC folders." }
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
             ) {
                 Text(
                     folderRowText,
@@ -244,7 +244,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card2).padding(horizontal = 16.dp, vertical = 15.dp),
             ) {
                 Text(
                     phoneFolderDisplay(store.moviesPhoneTreeUri),
@@ -362,7 +362,7 @@ fun SettingsScreen(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                         tapHaptic(view, haptics)
                         onFeedback()

@@ -237,10 +237,11 @@ fun SetupScreen(
                         PressTile(
                             onTap = { chosen = h; manualHost = ""; code = ""; justPaired = false; continueVlc = false; say("", false) },
                             background = if (isSel) OrangeGradient else CardGradient,
+                            corner = 14.dp,
                             // Unselected rows carry the orange outline so they read as tappable
                             // (approved); the selected row keeps the solid orange fill.
                             modifier = Modifier.fillMaxWidth().height(52.dp)
-                                .then(if (isSel) Modifier else Modifier.border(1.dp, Orange, RoundedCornerShape(16.dp))),
+                                .then(if (isSel) Modifier else Modifier.border(1.dp, Orange, RoundedCornerShape(14.dp))),
                         ) {
                             Text(
                                 "${h.name}  (${h.host})",
@@ -416,7 +417,7 @@ fun SetupScreen(
 @Composable
 internal fun SetupCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardGradient).padding(16.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CardGradient).padding(16.dp),
         content = content,
     )
 }
