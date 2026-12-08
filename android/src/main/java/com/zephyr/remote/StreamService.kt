@@ -54,8 +54,19 @@ class StreamService : Service() {
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
+        // Android forces exactly one thing here: a foreground service must show SOME notification
+        // while it runs (startForeground requires one) - there is no supported way to run it with
+        // none. The smallest result the platform allows: a MIN-importance channel - silent, no
+        // status-bar icon, no badge, collapsed at the bottom of the shade. Channel importance is
+        // frozen once a channel exists on a device, so this is a NEW channel id and the old one
+        // (IMPORTANCE_LOW) is deleted; leftover channel entries vanish from Settings on upgrade.
+        nm.deleteNotificationChannel(OLD_CHANNEL)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL, "Streaming", NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            }
         )
         val stopIntent = PendingIntent.getService(
             this, 0,
@@ -196,7 +207,8 @@ class StreamService : Service() {
             }
             return best
         }
-        const val CHANNEL = "stream"
+        const val OLD_CHANNEL = "stream" // retired IMPORTANCE_LOW channel, deleted on service start
+        const val CHANNEL = "stream_min"
         const val NOTIF_ID = 4101
         const val ACTION_STOP = "com.zephyr.remote.STOP_STREAM"
         /** Debug-build test seam ONLY (BuildConfig.DEBUG gate at the use): the instrumented test sets and resets it. Not production state. */
