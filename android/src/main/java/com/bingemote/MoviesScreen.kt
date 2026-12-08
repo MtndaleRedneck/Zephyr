@@ -33,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import com.zephyr.remote.PhoneMovies
 import com.zephyr.remote.StreamCoordinator
 import com.zephyr.remote.ZephyrClient
@@ -656,6 +657,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     }
 
     // Inside a folder, Back goes up one level first (never above the assigned folder).
+    val view = LocalView.current
     val insidePhoneFolder = origin == Origin.PHONE && phoneStack.isNotEmpty()
     BackHandler(enabled = insidePhoneFolder) {
         phoneStack.removeAt(phoneStack.size - 1)
@@ -686,7 +688,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (sel) OrangeGradient else TileGradient)
-                        .clickable { switchOrigin(o) }
+                        .clickable { tapHaptic(view, remote.store.haptics); switchOrigin(o) }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
