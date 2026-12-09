@@ -14,9 +14,10 @@ internal object RequestGate {
         object KeyChanged : Decision()
     }
 
-    /** [host]/[port] are what the caller still holds; null for the websocket, which uses the record itself.
-     *  [expectedToken] is the pairing the operation was started for: the one record read must carry it, or nothing is sent
-     *  (a re-pair keeps the address but replaces the token). Null means "the current record" and is for the websocket only. */
+    /** [host]/[port]/[expectedToken] are what the caller still holds; null for the websocket,
+     * which uses the record itself. A held value that disagrees with the record means the
+     * caller's pairing is stale (a re-pair landed between the caller's read and this send):
+     * nothing is sent. The token check runs BEFORE KeyChanged - a stale pairing is not a key change. */
     fun decide(source: () -> PairedCredential?, host: String?, port: Int?, expectedToken: String?): Decision {
         val c = source() ?: return Decision.NotPaired
         if (host != null && port != null && (host != c.host || port != c.port)) return Decision.NotPaired
