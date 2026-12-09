@@ -32,7 +32,35 @@ fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Un
     val paired = if (zephyr) remote.zephyrPaired else remote.vlcPaired
     // Reachability is polled for the shown source only; for the other PC a saved pairing reads as Connected.
     val unreachable = if (zephyr != (remote.shownSource == Source.ZEPHYR)) false else if (zephyr) remote.unreachable else !remote.pcReachable
-    val connected = paired && !unreachable
+    // The VLC PC gets the HONEST pairing states: never a green "Connected" on stored state
+    // alone - an unpaired phone, a dead pairing, a refused token and a changed PC key each
+    // say so and lead into pairing. (The Zephyr PC has no poll-side refusal states yet.)
+    val pairing = if (zephyr) null else store.helperPairing()
+    val unpaired = pairing is PairedCredential.State.Unpaired
+    val needsRepair = pairing is PairedCredential.State.NeedsRepair || pairing is PairedCredential.State.Blocked
+    val keyChanged = !zephyr && remote.keyChanged
+    // The PC answering 401 to this phone's token: the pairing exists locally but the PC refuses it.
+    val refusedByPc = !zephyr && remote.unpaired
+    // Green only when a live pairing actually reaches the PC; every other state says what it is.
+    val connected = paired && !unpaired && !needsRepair && !unreachable && !keyChanged && !refusedByPc
+    val title = when {
+        unpaired -> "Not paired"
+        needsRepair -> "Needs re-pairing"
+        refusedByPc -> "Pair this phone again"
+        keyChanged -> "This PC's security key changed"
+        !paired -> "Not connected yet"
+        unreachable -> "Can't reach your PC"
+        else -> "Connected"
+    }
+    val detail = when {
+        unpaired -> "This phone isn't paired with a PC yet."
+        needsRepair -> "This phone's saved pairing no longer connects. Pair again to fix it."
+        refusedByPc -> "Your PC no longer recognizes this phone. Get a fresh code on the PC, then enter it here."
+        keyChanged -> "Your PC's security key changed since this phone paired. If you did not reinstall or reset Zephyr VLC Remote on the PC, do not pair again."
+        !paired -> "This phone isn't paired with this PC. Pair it to connect."
+        unreachable -> "Attempting to reconnect in the background"
+        else -> "Everything is set up. Nothing to do here."
+    }
     Column(Modifier.fillMaxSize().background(Bg).verticalScroll(scrollState).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         ScreenHeader("Your PC", edge = 0.dp, matchHomeRow = true, onBack = onBack)
         Spacer(Modifier.height(6.dp))
@@ -50,15 +78,13 @@ fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Un
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (!paired) "Not connected yet" else if (unreachable) "Can't reach your PC" else "Connected",
+                    title,
                     color = TextC, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 )
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                if (!paired) "This phone isn't paired with this PC. Pair it to connect."
-                else if (unreachable) "Attempting to reconnect in the background"
-                else "Everything is set up. Nothing to do here.",
+                detail,
                 color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
             )
         }
