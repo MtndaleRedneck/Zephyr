@@ -299,14 +299,19 @@ namespace ZephyrPlayer
             if (!SuppressDialogsForTest && !FirewallSetup.Confirm(Window.GetWindow(this),
                     "Remove all phones? They stop controlling this PC right away.",
                     "Remove all", "Remove all", "Cancel")) return;
+            var removed = 0;
             try
             {
-                foreach (var entry in entries) _store.Remove(entry.Token);
+                foreach (var entry in entries) { _store.Remove(entry.Token); removed++; }
             }
             catch (InvalidOperationException)
             {
+                // Some phones may already be gone: show the real list, and say so when it is only partly cleared.
+                if (removed > 0) { RefreshPhones(); RefreshStatus(); }
                 WarningPanel.Visibility = Visibility.Visible; StatusDot.Fill = WarnOrange;
-                StatusText.Text = "That change could not be saved - nothing was changed. Close and reopen the Player; if it still fails, send feedback from Settings and we will help.";
+                StatusText.Text = removed > 0
+                    ? "Some phones were removed, but the rest could not be: that change could not be saved. Close and reopen the Player; if it still fails, send feedback from Settings and we will help."
+                    : "That change could not be saved - nothing was changed. Close and reopen the Player; if it still fails, send feedback from Settings and we will help.";
                 return;
             }
             RefreshPhones();
