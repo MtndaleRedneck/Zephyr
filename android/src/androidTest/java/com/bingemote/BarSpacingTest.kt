@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Zephyr rewrite of an inherited BingeMote test. Pins the bar glyph normalizer's own contract
- * (NotificationArt.forBar), at a real device density: every glyph's drawn content fits the shared
+ * Pins the bar glyph normalizer's own contract (NotificationArt.forBar, shared by both apps)
+ * at a real device density: every glyph's drawn content fits the shared
  * 24dp x 26dp box and is centered inside its slot, horizontally and vertically.
  * It does NOT prove equal visible edge gaps: glyphs may be undersized uniformly or differently
  * (tall glyphs are capped by height), so visible gaps between neighbours can still differ.
