@@ -214,7 +214,8 @@ class AutoSetupCheckTest {
         val helper = helperServer(configured = true, pending = false, vlcAuth = "ok")
         try {
             store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
-            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "x")
+            store.vlcPassword = "" // the phone's own half is missing
             assertEquals(AutoSetupCheck.Outcome.INCOMPLETE, AutoSetupCheck.run(store))
         } finally { helper.stop() }
     }
@@ -227,7 +228,8 @@ class AutoSetupCheckTest {
         val helper = helperServer(configured = true, pending = false, adoptPassword = "pw-healed", vlcAuth = "ok")
         try {
             store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
-            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "x")
+            store.vlcPassword = "" // the phone's own half is missing
             assertEquals(AutoSetupCheck.Outcome.OK, AutoSetupCheck.run(store))
             assertEquals("pw-healed", store.vlcPassword)
         } finally { helper.stop() }
@@ -240,7 +242,8 @@ class AutoSetupCheckTest {
         val helper = helperServer(configured = true, pending = true)
         try {
             store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
-            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "x")
+            store.vlcPassword = "" // the phone's own half is missing
             assertEquals(AutoSetupCheck.Outcome.INCOMPLETE, AutoSetupCheck.run(store))
         } finally { helper.stop() }
     }
@@ -252,7 +255,8 @@ class AutoSetupCheckTest {
         val helper = helperServer(configured = true, pending = true, adoptPassword = "pw-def")
         try {
             store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
-            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "x")
+            store.vlcPassword = "" // the phone's own half is missing
             assertEquals(AutoSetupCheck.Outcome.OK_DEFERRED, AutoSetupCheck.run(store))
             assertEquals("pw-def", store.vlcPassword)
         } finally { helper.stop() }
