@@ -236,10 +236,10 @@ fun HeaderIconButton(onClick: () -> Unit, hapticsOn: Boolean? = null, startPad: 
             .padding(start = startPad)
             .size(48.dp)
             .graphicsLayer { scaleX = sink; scaleY = sink }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape((32f / 3f).dp))
             .background(HeaderBtn)
             .onFocusChanged { headerFocused = it.isFocused }
-            .border(2.dp, if (headerFocused) TextC else Color.Transparent, RoundedCornerShape(16.dp))
+            .border(2.dp, if (headerFocused) TextC else Color.Transparent, RoundedCornerShape((32f / 3f).dp))
             .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
                 tapHaptic(view, haptics)
                 onClick()
@@ -284,7 +284,7 @@ fun ListMessage(
                 onTap = onAction,
                 background = OrangeGradient,
                 modifier = Modifier.width(180.dp).height(48.dp),
-                corner = 16.dp,
+                corner = 14.dp,
             ) {
                 Text(actionLabel, color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
