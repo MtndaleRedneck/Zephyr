@@ -120,7 +120,7 @@ class RemoteState(
 
     /** A SAVED Player pairing (the pairing screen's real save path) replaces the PC identity: a pending or showing Player "moved" notice and the pair-again hint
      *  described the old pairing. The helper's [onRePaired] does not stand in for this. Main thread. */
-    fun onZephyrRePaired() { zephyrGate.clear(); zephyrMovedTo = null; zephyrPairAgainFor = null }
+    fun onZephyrRePaired() { zephyrGate.clear(); zephyrMovedTo = null; zephyrPairAgainFor = null; zephyrKeyChanged = false }
 
     /** Main thread only, no suspension between the read and the setter: publishes the stored record, optionally only while it is still [expectedRecord]. */
     fun publishIfCurrent(expectedRecord: String?): Boolean = LivePublication.publishIfCurrent(store.securePairStore, expectedRecord, ::publishAddress)
@@ -260,6 +260,7 @@ class RemoteState(
             // A good poll also clears "pair again" (N2): after a re-pair the hero must
             // not keep accusing the NEW pairing until an app restart.
             PairingStatePolicy.onSuccess().also { unpaired = it.unpaired; unreachable = it.unreachable; failures = it.failures }
+            zephyrKeyChanged = false
             onZephyrAuthenticatedPoll(zPoll)
             setVlcClosed(false); vlcRefused = false; helperNotice = false; helperDown = false
         } catch (e: ZephyrClient.BadToken) {
@@ -269,6 +270,12 @@ class RemoteState(
             connecting = false
             lastConnectedAt = 0L
             PairingStatePolicy.onBadToken().also { unpaired = it.unpaired; unreachable = it.unreachable; failures = it.failures }
+        } catch (e: ZephyrClient.KeyChanged) {
+            if (store.selectedSource != Source.ZEPHYR || !zPoll.same(store.zephyrTarget())) return
+            // The PC presented a different key: say the key changed, never an outage, and count nothing.
+            connecting = false
+            lastConnectedAt = 0L
+            zephyrKeyChanged = true
         } catch (e: Exception) {
             if (store.selectedSource != Source.ZEPHYR || !zPoll.same(store.zephyrTarget())) return
             // A refused pin check says nothing about the PC: no outage count, no "pair again", no rediscovery.
@@ -358,6 +365,8 @@ class RemoteState(
     /** The selected source as Compose state: the header selector, the pill and the unpaired banner all read this one value, so they can never name different sources. */
     var shownSource by mutableStateOf(store.selectedSource); private set
     var zephyrPaired by mutableStateOf(false); private set
+    /** The Player's TLS key no longer matches the stored pin: nothing is sent, pair again. Cleared by an authenticated poll or a re-pair. */
+    var zephyrKeyChanged by mutableStateOf(false); internal set
     var vlcPaired by mutableStateOf(false); private set
     /** Screenshot-rig only: render the VLC source as paired without a real pairing. Never set outside the rig. */
     @Volatile var debugForcePaired = false
