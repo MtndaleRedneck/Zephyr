@@ -57,8 +57,12 @@ namespace ZephyrPlayer
                 }
                 _reflowLevel = level;
                 // Wider than the content: the groups sit flush and the cluster centers. Narrower
-                // window than the content: the viewbox scales the whole row down as one.
+                // than the content: the whole row downscales uniformly about its center (the
+                // long-standing rule that nothing ever hides or overlaps, kept without a Viewbox).
                 ControlsRow.Width = Math.Max(inner, needed);
+                ControlsRow.LayoutTransform = needed > inner
+                    ? new System.Windows.Media.ScaleTransform(inner / needed, inner / needed)
+                    : System.Windows.Media.Transform.Identity;
             }
             finally { _reflowing = false; }
         }
