@@ -213,8 +213,15 @@ object HelperClient {
                 }
                 return out.toByteArray().toString(Charsets.UTF_8)
             }
-            if (code == 401 || code == 403) throw BadToken("The PC rejected the pairing token.")
+            // Only 401 is a dead pairing token: the helper always answers token rejections 401.
+            // A 403 here is the helper's IP guard ("not a private address") - a network path
+            // problem (I5), never a re-pair, so it falls through to the generic error below.
+            if (code == 401) throw BadToken("The PC rejected the pairing token.")
             if (code == 404) throw MissingRoute()
+            // 422: VLC rejected the PC's password (never a dead pairing token - that is 401).
+            // Surfaced as Vlc.BadAuth so the one allowed adopt-heal runs, exactly as a direct
+            // VLC 401 did before VLC control moved behind the relay.
+            if (code == 422) throw Vlc.BadAuth("VLC rejected the password.")
             if (path == "/vlc/play-stream") {
                 // A PC that has the closed-VLC start answers 500 with a plain reason. A PC without it
                 // answers 502 when VLC is closed. Say which, instead of a generic failure.
@@ -234,6 +241,7 @@ object HelperClient {
             if (code == 502 || code == 503) throw Vlc.Unreachable("Could not reach VLC.")
             throw Vlc.VlcError("The PC answered with error $code.", code)
         } catch (e: BadToken) { throw e }
+        catch (e: Vlc.BadAuth) { throw e }
         catch (e: Unreachable) { throw e }
         catch (e: Vlc.Unreachable) { throw e }
         catch (e: Vlc.ConnectTimeout) { throw e }
