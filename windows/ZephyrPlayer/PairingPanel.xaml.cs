@@ -132,7 +132,10 @@ namespace ZephyrPlayer
                 _codeShowing = false;
                 CodePanel.Visibility = Visibility.Collapsed;
                 RefreshStatus();
+                return;
             }
+            var t = left.Value;
+            ExpiresText.Text = $"Code expires in {(int)t.TotalMinutes}:{t.Seconds:00}";
         }
 
         private void ShowCode()
@@ -140,6 +143,8 @@ namespace ZephyrPlayer
             if (!_codeShowing) _tokensAtShow = _store.Entries().Select(e => e.Token).ToHashSet();
             _codeShowing = true;
             CodePanel.Visibility = Visibility.Visible;
+            var left = _gate.CodeTimeLeft ?? TimeSpan.FromMinutes(10);
+            ExpiresText.Text = $"Code expires in {(int)left.TotalMinutes}:{left.Seconds:00}";
             RefreshStatus();
         }
 
@@ -157,6 +162,8 @@ namespace ZephyrPlayer
             var entries = _store.Entries();
             var cards = entries.Select(e => new PhoneCard {
                 Name = e.Name, Token = e.Token,
+                Detail = PhoneStatus(_store.IsConnected(e.Token), _store.LastSeen(e.Token), DateTime.Now),
+                Paired = e.PairedAt is DateTime date ? "Paired " + date.ToLocalTime().ToString("d") : "Previously paired",
                 RemoveId = "Remove:" + e.Name,
                 RemoveName = "Remove " + e.Name,
                 NewCodeVisibility = _store.LastSeen(e.Token) == null ? Visibility.Visible : Visibility.Collapsed,
@@ -177,18 +184,32 @@ namespace ZephyrPlayer
         {
             public string Name { get; init; } = "";
             public string Token { get; init; } = "";
+            public string Detail { get; init; } = "";
+            public string Paired { get; init; } = "";
             public string RemoveId { get; init; } = "";
             public string RemoveName { get; init; } = "";
             public Visibility NewCodeVisibility { get; init; } = Visibility.Collapsed;
             public string NewCodeId { get; init; } = "";
             public string NewCodeName { get; init; } = "";
-            internal string Key => string.Join("", Name, Token, NewCodeVisibility);
+            internal string Key => string.Join("", Name, Token, Detail, Paired, NewCodeVisibility);
+        }
+
+        /// <summary>"Connected now", "Last seen today, 3:41 PM", "Last seen yesterday", "Last seen Oct 28", or "Not connected this session".</summary>
+        internal static string PhoneStatus(bool connected, DateTime? lastSeenUtc, DateTime nowLocal)
+        {
+            if (connected) return "Connected now";
+            if (lastSeenUtc is not DateTime seen) return ""; // a phone that has not connected shows a "New code" button instead of a status line
+            var local = seen.ToLocalTime();
+            if (local.Date == nowLocal.Date) return "Last seen today, " + local.ToString("t");
+            if (local.Date == nowLocal.Date.AddDays(-1)) return "Last seen yesterday";
+            return "Last seen " + local.ToString(local.Year == nowLocal.Year ? "MMM d" : "MMM d, yyyy");
         }
 
         private void RefreshStatus()
         {
             WarningPanel.Visibility = Visibility.Visible;
             var ip = ConnectionState.PrimaryIPv4();
+            ThisPcText.Text = ip != null ? "This PC: " + ip : "This PC: address unavailable";
             ResetPairingsButton.Visibility = _store.CanResetUnreadable ? Visibility.Visible : Visibility.Collapsed;
             if (_store.IsBroken)
             {

@@ -130,7 +130,7 @@ namespace ZephyrPlayer.Tests
                 var mutedShape = ((System.Windows.Shapes.Path)window.FindName("VolumeGlyph")!).Data.ToString();
                 window.SetMuteTied(false);
                 Assert.NotEqual(mutedShape, ((System.Windows.Shapes.Path)window.FindName("VolumeGlyph")!).Data.ToString());
-                // Midnight Slate: one centered fixed-width pill in both modes, width from the real
+                // Redesign: one centered pill in both modes, width from the real
                 // resize path (fullscreen here maximizes onto the runner's primary screen).
                 Assert.Equal(MainWindow.BarWidth(window.ActualWidth), window.ControlBar.Width);
                 Assert.Equal(HorizontalAlignment.Center,window.ControlBar.HorizontalAlignment);

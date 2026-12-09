@@ -10,7 +10,7 @@ namespace ZephyrPlayer.Tests
 {
     /// <summary>
     /// Carried from 2.0.2 RedesignRender (Settings_Nav_Titles_Version, Settings_LivePreview_FollowsSettings),
-    /// adapted to the 3.0 Settings (section titles of the 3.0 nav (dormant Movies folder section removed in the Midnight Slate rebuild; the folder picker lives on Home), "v3.0.0" version line,
+    /// adapted to the 3.0 Settings (section titles of the 3.0 nav (dormant Movies folder section removed in the 3.0 rebuild; the folder picker lives on Home), "v3.0.0" version line,
     /// PlaybackPreview as the live preview). Same intent: every nav entry shows its title, the version line is the
     /// real assembly version, an unknown section does not switch, and the preview follows each setting.
     /// </summary>
