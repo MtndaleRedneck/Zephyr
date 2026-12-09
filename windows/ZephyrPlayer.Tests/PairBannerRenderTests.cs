@@ -63,7 +63,8 @@ namespace ZephyrPlayer.Tests
                     Assert.False(gate.HasActiveCode); // empty Pair focuses, never mints
                     ((TextBox)w.FindName("PhoneNameBox")!).Text = "Test phone";
                     pair.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Assert.Equal("Test phone", ((TextBox)w.FindName("PhoneNameBox")!).Text);
+                    // The name rides with the minted code, so the box clears on Pair (VLC remote's rule).
+                    Assert.Equal("", ((TextBox)w.FindName("PhoneNameBox")!).Text);
                     Assert.True(gate.HasActiveCode);
                     Assert.Equal(Visibility.Visible, codePanel.Visibility);
                     Assert.Equal(1, list.Items.Count);
