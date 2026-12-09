@@ -121,9 +121,11 @@ object HelperClient {
             c.readTimeout = timeoutMs
             when (c.responseCode) {
                 in 200..299 -> return JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
+                503 -> if (path == "/vlc/setup-status") throw PcSetupUnknown("The PC could not verify VLC settings.") else throw failure(c)
                 else -> throw failure(c)
             }
         } catch (e: BadToken) { throw e }
+        catch (e: PcSetupUnknown) { throw e }
         catch (e: Unreachable) { throw e }
         catch (e: ConnectTimeout) { throw e }
         catch (e: java.net.SocketTimeoutException) { throw ConnectTimeout(NO_PC) }
@@ -158,34 +160,6 @@ object HelperClient {
         if (detail != null) return Unreachable(detail)
         if (code == 404) return MissingRoute()
         return Unreachable("The PC answered with an error ($code).")
-    }
-
-    /** The PC's attestation for the automatic setup check: is the phone's VLC password
-     * the live one in vlcrc (configured), or is a write waiting for VLC to close (pending)?
-     * A green Done is grounded in this, never in a network error alone. A 503 here is the
-     * PC saying it cannot verify right now (PcSetupUnknown), not an unreachable PC. */
-    data class VlcSetupStatus(val configured: Boolean, val pending: Boolean, val vlcAuth: String?)
-
-    fun vlcSetupStatus(host: String, port: Int, token: String): VlcSetupStatus {
-        val c = secureOpen(host, port, token, "/vlc/setup-status", 5000, 5000)
-        try {
-            when (c.responseCode) {
-                in 200..299 -> return JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }).let {
-                    VlcSetupStatus(it.optBoolean("configured"), it.optBoolean("pending"),
-                        it.optString("vlcAuth").ifBlank { null })
-                }
-                503 -> throw PcSetupUnknown("The PC could not verify VLC settings.")
-                else -> throw failure(c)
-            }
-        } catch (e: BadToken) { throw e }
-        catch (e: PcSetupUnknown) { throw e }
-        catch (e: Unreachable) { throw e }
-        catch (e: ConnectTimeout) { throw e }
-        catch (e: java.net.SocketTimeoutException) { throw ConnectTimeout(NO_PC) }
-        catch (e: java.net.ConnectException) { throw ConnectTimeout(NO_PC) }
-        catch (e: java.net.UnknownHostException) { throw ConnectTimeout(NO_PC) }
-        catch (e: Exception) { throw mapFailure(e) }
-        finally { releaseQuietly(c) }
     }
 
     /** Lifts a key-change latch when the stored address answers a handshake-only probe with the stored key again.
