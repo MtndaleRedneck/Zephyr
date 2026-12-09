@@ -1,3 +1,8 @@
+## Zephyr 1.13.4
+
+**Fixed**
+- Skip this version is gone from the update pop-up, so every new version is shown.
+
 ## Zephyr 1.13.3
 
 **Fixed**
