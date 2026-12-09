@@ -437,7 +437,7 @@ fun UpdateHost(store: Store) {
         when (val outcome = withContext(Dispatchers.IO) { Updater.checkDetailed(current) }) {
             is Updater.CheckOutcome.Newer -> {
                 store.lastUpdateCheckAt = System.currentTimeMillis()
-                if (outcome.info.versionName != store.skippedUpdate) updateUi = UpdateUi.Offer(outcome.info)
+                updateUi = UpdateUi.Offer(outcome.info)
             }
             Updater.CheckOutcome.UpToDate, Updater.CheckOutcome.NoRelease ->
                 store.lastUpdateCheckAt = System.currentTimeMillis()
@@ -482,13 +482,7 @@ fun UpdateHost(store: Store) {
                     }
                 },
                 confirmButton = { DialogConfirm("Update") { startUpdate(u.info) } },
-                // Skip sits with the other choices instead of floating, indented, inside the notes.
-                dismissButton = {
-                    Row {
-                        DialogDismiss("Skip this version") { store.skippedUpdate = u.info.versionName; updateUi = null }
-                        DialogDismiss("Later") { updateUi = null }
-                    }
-                },
+                dismissButton = { DialogDismiss("Later") { updateUi = null } },
             )
             is UpdateUi.Downloading -> AlertDialog(
                 onDismissRequest = {},
