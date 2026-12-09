@@ -94,6 +94,10 @@ class RemoteState(
     // quietly without nagging.
     var helperNotice by mutableStateOf(false)
         private set
+    /** The newer helper version the PC says is waiting (from /volume/get, every poll).
+     *  Non-null while connected with a PC update pending; the home hero shows the note. */
+    var pcUpdateVersion by mutableStateOf<String?>(null)
+        private set
     private var helperDownAt = 0L
     // The pairing token the notice state above belongs to (see pollOnce).
     private var noticeToken: String? = null
@@ -134,6 +138,9 @@ class RemoteState(
     fun debugSeedStatus() {
         if (BuildConfig.DEBUG) status = VlcStatus("playing", "Demo", 1500, 6624, 128, false, emptyList())
     }
+
+    /** Screenshot-rig only: seeds the PC-update note for the review captures. Never set outside the rig. */
+    fun debugSeedPcUpdateNote(version: String?) { if (BuildConfig.DEBUG) pcUpdateVersion = version }
 
     /** Screenshot-rig only: renders the REAL shipped "Player moved" notice branch (the same state the authenticated-poll gate publishes). */
     fun debugShowZephyrMoved(name: String) {
@@ -401,6 +408,7 @@ class RemoteState(
             helperDown = false
             helperFailures = 0
             helperDownAt = 0L
+            pcUpdateVersion = null
         }
         if (!store.isConfigured) return
         // Status and Windows volume in parallel: a blocked helper used to stall the whole
@@ -432,7 +440,8 @@ class RemoteState(
             if (!samePollPc(pollSnap)) return
             if (vm != null) {
                 helperFailures = 0
-                if (System.currentTimeMillis() - localMuteAt > 1500) muted = vm.second
+                if (System.currentTimeMillis() - localMuteAt > 1500) muted = vm.mute
+                pcUpdateVersion = vm.updateVersion
                 helperDown = false
                 helperDownAt = 0L
                 helperNotice = false
@@ -442,7 +451,7 @@ class RemoteState(
                 unpaired = false
                 // Trust the phone's own taps briefly: the poll doesn't overwrite a volume
                 // change that is still landing (that overwrite made the number jump back).
-                if (System.currentTimeMillis() - localVolumeAt > 1500) winVolume = vm.first
+                if (System.currentTimeMillis() - localVolumeAt > 1500) winVolume = vm.volume
             } else {
                 // One blip keeps the last reading; two in a row means the helper is really gone.
                 helperFailures++

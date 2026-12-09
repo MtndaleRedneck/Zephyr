@@ -620,7 +620,22 @@ object HelperClient {
         frame(host, port, token, JSONObject().put("cmd", "zoom").put("delta", delta.toDouble()), "/mouse/zoom", 2500)
 
     /** Windows system volume, 0-100, and mute. Throws Unreachable when the helper does not answer. */
-    fun volumeGet(host: String, port: Int, token: String): Pair<Int, Boolean> {
+    /** The /volume/get answer: Windows volume 0-100, mute, and the PC update the helper says
+     *  is waiting (null when none is, or when the helper predates the field). */
+    class VolumeReading(val volume: Int, val mute: Boolean, val updateVersion: String?)
+
+    /** Response parsing, separate from the network so unit tests can pin the shapes. */
+    internal fun parseVolumeReading(text: String): VolumeReading {
+        val o = JSONObject(text)
+        return VolumeReading(
+            o.getInt("volume"),
+            o.getBoolean("mute"),
+            if (o.isNull("updateVersion")) null else o.optString("updateVersion", null)?.ifBlank { null },
+        )
+    }
+
+    /** Windows system volume, 0-100, and mute. Throws Unreachable when the helper does not answer. */
+    fun volumeGet(host: String, port: Int, token: String): VolumeReading {
         val c = secureOpen(host, port, "/volume/get", token, 1500, 5000)
         try {
             c.connectTimeout = 1500; c.readTimeout = 5000
@@ -637,8 +652,7 @@ object HelperClient {
                 throw Unreachable(detail ?: "The PC could not report its volume (error ${c.responseCode}).")
             }
             val text = c.inputStream.use { s: InputStream -> s.readBytes().toString(Charsets.UTF_8) }
-            val o = JSONObject(text)
-            return o.getInt("volume") to o.getBoolean("mute")
+            return parseVolumeReading(text)
         } catch (e: Unreachable) { throw e }
         catch (e: ConnectTimeout) { throw e }
         catch (e: BadToken) { throw e }
