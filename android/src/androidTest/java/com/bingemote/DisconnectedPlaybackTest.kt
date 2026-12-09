@@ -63,7 +63,7 @@ class DisconnectedPlaybackTest {
         val stub = HapticTickTest.StatusStub(); stub.start()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         try {
-            HapticTickTest.seedPrefs(ctx, false, stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
             val remote = RemoteState(ctx, Store(ctx), scope)
             remote.pollOnce()
             assertEquals("paused", remote.status?.state)
