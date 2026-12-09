@@ -601,6 +601,7 @@ function Read-PairedEntries($path) {
 }
 function Open-PairingForState() {
     $p = Start-Process -FilePath "windows/capture-out/ZephyrPlayer.exe" -ArgumentList "--open-pairing" -PassThru
+    $script:PairingProc = $p
     $null = Wait-MainWindow $p 15
     $w = [System.IntPtr]::Zero
     for ($i = 0; $i -lt 20 -and $w -eq [System.IntPtr]::Zero; $i++) {
@@ -618,19 +619,29 @@ $pairedStateBackup = if (Test-Path $pairedStatePath) { [IO.File]::ReadAllBytes($
 $fgVerdict = 'NOT PROVEN'; $brVerdict = 'NOT PROVEN'
 $fgDetail = ''; $brDetail = ''
 try {
-    # Forget: two fixture phones, forget one through the real button, assert UI and file.
+    # Remove: two fixture phones, remove one through the real button (and its confirm dialog), assert UI and file.
     '[{"token":"ci-forget-token-a","name":"CI phone A"},{"token":"ci-forget-token-b","name":"CI phone B"}]' | Set-Content $pairedStatePath
     $wF = Open-PairingForState
     $rootF = [System.Windows.Automation.AutomationElement]::FromHandle($wF)
-    $fa = Find-UiaById $rootF 'Forget:CI phone A'; $fb = Find-UiaById $rootF 'Forget:CI phone B'
-    if (-not $fa -or -not $fb) { throw "forget buttons before: A=$([bool]$fa) B=$([bool]$fb)" }
+    $fa = Find-UiaById $rootF 'Remove:CI phone A'; $fb = Find-UiaById $rootF 'Remove:CI phone B'
+    if (-not $fa -or -not $fb) { throw "remove buttons before: A=$([bool]$fa) B=$([bool]$fb)" }
     $authA1 = Get-Http 'Get' '/control/status' 'ci-forget-token-a' $null
     $authB1 = Get-Http 'Get' '/control/status' 'ci-forget-token-b' $null
     $nBefore = (Read-PairedEntries $pairedStatePath).Count
     $null = CaptureWindow $wF "$env:RUNNER_TEMP/pc-pairing-two-phones.png"
     $fa.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # The production confirm dialog ("Remove <name>? ...") is modal; Enter presses its default Remove button.
+    $dlg = [System.IntPtr]::Zero
+    for ($i = 0; $i -lt 20 -and $dlg -eq [System.IntPtr]::Zero; $i++) {
+        $dlg = [ZWU32]::FindByTitle($script:PairingProc.Id, 'Remove')
+        if ($dlg -eq [System.IntPtr]::Zero) { Start-Sleep -Milliseconds 250 }
+    }
+    if ($dlg -eq [System.IntPtr]::Zero) { throw 'remove confirm dialog never appeared' }
+    [ZWU32]::SetForegroundWindow($dlg) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     Start-Sleep -Milliseconds 1500
-    $fa2 = Find-UiaById $rootF 'Forget:CI phone A'; $fb2 = Find-UiaById $rootF 'Forget:CI phone B'
+    $fa2 = Find-UiaById $rootF 'Remove:CI phone A'; $fb2 = Find-UiaById $rootF 'Remove:CI phone B'
     $authA2 = Get-Http 'Get' '/control/status' 'ci-forget-token-a' $null
     $authB2 = Get-Http 'Get' '/control/status' 'ci-forget-token-b' $null
     $after = Read-PairedEntries $pairedStatePath

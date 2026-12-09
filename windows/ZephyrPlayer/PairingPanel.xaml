@@ -1,29 +1,15 @@
 <UserControl x:Class="ZephyrPlayer.PairingPanel" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
-      <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries>
-        <Style x:Key="LinkButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
-            <Setter Property="Padding" Value="2,0"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <TextBlock Text="{TemplateBinding Content}" TextDecorations="Underline"
-                                   Foreground="{TemplateBinding Foreground}"/>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-      </ResourceDictionary>
+      <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary>
     </UserControl.Resources>
     <StackPanel Margin="20,16">
 
-        <!-- Pair new phone -->
+        <!-- Pair new phone: identical to the Zephyr VLC Remote pairing (explainer, name + Pair,
+             then the one-time code with a Cancel button while it is live). -->
         <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
             <StackPanel>
                 <TextBlock Text="Pair new phone" Foreground="{StaticResource TextBrush}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <TextBlock Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10">Get the <Hyperlink Click="OnAppLink" Foreground="{StaticResource OrangeBrush}">Zephyr app</Hyperlink> on your phone. Connect your phone to the same home network as this PC, then enter a name for the phone and click Pair.</TextBlock>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -38,24 +24,28 @@
                         <TextBlock x:Name="PhoneNameHint" Text="Type a name to pair" IsHitTestVisible="False"
                                    Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="11,0,0,0"/>
                     </Grid>
-                    <Button x:Name="PairButton" Grid.Column="1" Style="{StaticResource AccentButton}" Content="Pair" Click="OnPair" Margin="12,0,0,0" AutomationProperties.AutomationId="PairButton"/>
+                    <Button x:Name="PairButton" Grid.Column="1" Style="{StaticResource AccentButton}" Content="Pair" Click="OnPair" Margin="12,0,0,0" IsEnabled="False" AutomationProperties.AutomationId="PairButton"/>
                 </Grid>
-                <StackPanel x:Name="CodePanel" Visibility="Collapsed" Margin="0,10,0,0">
-                    <TextBlock Text="Enter this code in the Zephyr app on your phone. Works once, for 10 minutes." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                    <TextBlock Text="Pairing code:" Foreground="{StaticResource MutedBrush}"/><TextBlock x:Name="PairCodeText" AutomationProperties.AutomationId="PairCodeText" Text="" Foreground="{StaticResource OrangeBrush}"
-                               FontSize="34" FontFamily="Consolas" FontWeight="Bold" HorizontalAlignment="Center"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
-                        <TextBlock x:Name="ExpiresText" Text="" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
-                        <TextBlock Text="  ·  " Foreground="{StaticResource MutedBrush}" FontSize="12"/>
-                        <Button x:Name="CancelCodeButton" Style="{StaticResource LinkButton}" Content="Cancel" FontSize="12" Click="OnCancelCode" AutomationProperties.AutomationId="CancelCodeButton"/>
-                    </StackPanel>
-                    <TextBlock x:Name="ThisPcText" Text="" Foreground="{StaticResource MutedBrush}" FontSize="12"
-                               HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                <StackPanel x:Name="CodePanel" Visibility="Collapsed" Margin="0,12,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Pairing code:" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PairCodeText" AutomationProperties.AutomationId="PairCodeText" Text="" Foreground="{StaticResource OrangeBrush}"
+                                       FontSize="22" FontFamily="Consolas" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="CancelCodeButton" Grid.Column="1" Content="Cancel" FontSize="12" Padding="10,5" Click="OnCancelCode" AutomationProperties.AutomationId="CancelCodeButton"/>
+                    </Grid>
+                    <TextBlock Text="Enter this code in the Zephyr app on your phone. Works once, for 10 minutes." Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 </StackPanel>
             </StackPanel>
         </Border>
 
-        <!-- Paired phones -->
+        <!-- Paired phones: one row per phone, name on the left, New code (only until the phone
+             first connects) and Remove on the right - same rows as the VLC remote's window. -->
         <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
             <StackPanel>
                 <TextBlock Text="Paired phones" Foreground="{StaticResource TextBrush}" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -63,22 +53,25 @@
                 <ItemsControl x:Name="PhoneList" Focusable="False" AutomationProperties.AutomationId="PhoneList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid Margin="0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0"><TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}" FontSize="14"/><TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedBrush}" FontSize="12"/><TextBlock Text="{Binding Paired}" Foreground="{StaticResource MutedBrush}" FontSize="12"/></StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Button Style="{StaticResource LinkButton}" Content="New code" FontSize="12" Margin="0,0,10,0" Visibility="{Binding NewCodeVisibility}"
-                                        Tag="{Binding Token}" Click="OnNewCodeForPhone" AutomationProperties.AutomationId="{Binding NewCodeId}" AutomationProperties.Name="{Binding NewCodeName}"/>
-                                <Button Style="{StaticResource LinkButton}" Content="Forget" FontSize="12"
-                                        Tag="{Binding Token}" Click="OnRemovePhone" AutomationProperties.AutomationId="{Binding ForgetId}" AutomationProperties.Name="{Binding ForgetName}"/>
-                                </StackPanel>
-                            </Grid>
+                            <Border Background="{StaticResource Card2Brush}" CornerRadius="8" Padding="12,6" Margin="0,2,0,4">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="{StaticResource TextBrush}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="New code" FontSize="12" Padding="10,5" Margin="0,0,8,0" Visibility="{Binding NewCodeVisibility}"
+                                                Tag="{Binding Token}" Click="OnNewCodeForPhone" AutomationProperties.AutomationId="{Binding NewCodeId}" AutomationProperties.Name="{Binding NewCodeName}"/>
+                                        <Button Content="Remove" FontSize="12" Padding="10,5"
+                                                Tag="{Binding Token}" Click="OnRemovePhone" AutomationProperties.AutomationId="{Binding RemoveId}" AutomationProperties.Name="{Binding RemoveName}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <Button x:Name="RemoveAllButton" AutomationProperties.AutomationId="RemoveAllButton" Content="Remove all phones..." Click="OnRemoveAllPhones" Visibility="Collapsed" HorizontalAlignment="Left" FontSize="12" Padding="10,5" Margin="0,8,0,0"/>
             </StackPanel>
         </Border>
 
