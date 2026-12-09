@@ -353,6 +353,12 @@ class Store internal constructor(
     fun pairingStatusWithGeneration(): Triple<Boolean, Boolean, Long> =
         SecurePairSave.underWriteLock { Triple(helperToken.isNotBlank(), vlcPassword.isNotBlank(), PairingPublication.version) }
 
+    /** One locked snapshot+generation capture (call from IO, never Main): a config fetch and its
+     *  apply both refer to this exact pairing; a re-pair in between moves the generation and the
+     *  caller rejects the stale response. */
+    fun helperVlcSnapshotWithGeneration(): Pair<HelperVlcSnapshot, Long> =
+        SecurePairSave.underWriteLock { helperVlcSnapshot() to PairingPublication.version }
+
     /** The save's outcome and its post-publish generation from the SAME locked section: the generation is bound
      *  to THIS save, never a blind later read. save() republishes at its own outermost section exit (bumping the
      *  generation) before this returns, and the write lock keeps any other writer from landing in between. */
