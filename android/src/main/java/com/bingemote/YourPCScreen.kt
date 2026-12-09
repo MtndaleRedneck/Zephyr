@@ -46,7 +46,7 @@ fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Un
                     Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (connected) Color(0xFF4CAF50) else ErrorRed),
+                        .background(if (connected) OkGreen else ErrorRed),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -69,8 +69,8 @@ fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Un
                 onTap = onPairAgain,
                 background = Brush.verticalGradient(listOf(Color(0xFF36363F), Color(0xFF36363F))),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
-                    .border(0.7.dp, Orange, RoundedCornerShape(16.dp)),
-                corner = 16.dp,
+                    .border(0.7.dp, Orange, RoundedCornerShape(14.dp)),
+                corner = 14.dp,
             ) {
                 Text(if (paired) "Pair again" else "Pair", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
