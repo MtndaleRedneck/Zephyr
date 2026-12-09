@@ -21,6 +21,7 @@ internal static class AdoptGrant
         public bool Conflict;      // a different request ID while one is still in flight
         public bool AlreadySpent;  // 410
         public bool Acked;         // consumed-ack accepted
+        public bool Failed;        // persist failed: markers restored, route replies 503
         public string? Password;   // set when Served/Replayed
     }
 
@@ -56,7 +57,7 @@ internal static class AdoptGrant
                     phone.AdoptSpent = priorSpent;
                     phone.AdoptRequestId = priorRequestId;
                     phone.AdoptServedAtUtc = priorServedAt;
-                    throw;
+                    return new Result { Failed = true };
                 }
                 return new Result { AlreadySpent = true };
             }
@@ -71,7 +72,7 @@ internal static class AdoptGrant
             {
                 phone.AdoptRequestId = null;
                 phone.AdoptServedAtUtc = null;
-                throw;
+                return new Result { Failed = true };
             }
             return new Result { Served = true, Password = pw };
         }
@@ -99,7 +100,7 @@ internal static class AdoptGrant
                 phone.AdoptSpent = priorSpent;
                 phone.AdoptRequestId = priorRequestId;
                 phone.AdoptServedAtUtc = priorServedAt;
-                throw;
+                return new Result { Failed = true };
             }
             return new Result { Acked = true };
         }

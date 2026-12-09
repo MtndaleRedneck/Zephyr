@@ -461,6 +461,7 @@ internal sealed class HttpServer : IDisposable
                 }
             }
             if (denied) { Reply(res, 401, "{\"error\":\"bad token\"}"); return; } // Reply outside the save lock: no I/O under it
+            if (a.Failed) { Reply(res, 503, "{\"ok\":false}"); return; } // persist failed; markers restored (E4)
             if (a.Acked)
             {
                 Program.Log("Phone \"" + name + "\" stored the VLC password; its one-time fetch is spent.");
@@ -491,6 +492,8 @@ internal sealed class HttpServer : IDisposable
                     {
                         var vlcrcEmpty = string.IsNullOrEmpty(VlcSetup.ReadVlcrcValue("http-password"));
                         result = AdoptGrant.Serve(phone, VlcSetup.ServeForAdoptInMemory, requestId, DateTime.UtcNow, Program.SaveConfig);
+                        // A failed persist rolls the grant markers back itself; the staged rotation target rolls back here.
+                        if (result.Failed) VlcRotation.RestoreTargetUnderConfigSaveLock(backup);
                         // The setup exception staged the rotation target: it must converge now.
                         kick = result.Served && vlcrcEmpty;
                     }
@@ -508,6 +511,7 @@ internal sealed class HttpServer : IDisposable
             return;
         }
         if (deniedServe) { Reply(res, 401, "{\"error\":\"bad token\"}"); return; } // Reply outside the save lock: no I/O under it
+        if (result.Failed) { Reply(res, 503, "{\"ok\":false}"); return; } // persist failed; markers restored (E4)
         if (result.Served)
         {
             if (!result.Replayed)
