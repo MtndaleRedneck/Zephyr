@@ -832,10 +832,11 @@ if (Test-Path $ctrlRender) {
     # default bilinear scale blends the exact #4A4A52 track into the card around it -
     # 31% raw track run degraded to 19% and the positive control failed blind (run 48238540827).
     $gBase.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+    $gBase.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
     $render = [System.Drawing.Image]::FromFile($ctrlRender)
     $scale = 782.0 / $render.Width
     $dh = [int]($render.Height * $scale)
-    $gBase.DrawImage($render, 0, 489 - $dh - 10, 782, $dh)
+    $gBase.DrawImage($render, -[int](($render.Width - 782) / 2), 489 - $render.Height - 10, $render.Width, $render.Height)  # 1:1 pixels, explicit size (DPI-independent), no resampling
     $gBase.Dispose(); $render.Dispose()
     $base.Save("$env:RUNNER_TEMP/pc-bar-positivecontrol.png", [System.Drawing.Imaging.ImageFormat]::Png)
     $base.Dispose()
@@ -852,7 +853,7 @@ if (Test-Path $ctrlRender) {
         $gO.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
         $renderO = [System.Drawing.Image]::FromFile($ctrlOrange)
         $dhO = [int]($renderO.Height * $scale)
-        $gO.DrawImage($renderO, 0, 489 - $dhO - 10, 782, $dhO)
+        $gO.DrawImage($renderO, -[int](($renderO.Width - 782) / 2), 489 - $renderO.Height - 10, $renderO.Width, $renderO.Height)
         $gO.Dispose(); $renderO.Dispose()
         $baseO.Save("$env:RUNNER_TEMP/pc-bar-positivecontrol-orange.png", [System.Drawing.Imaging.ImageFormat]::Png)
         $baseO.Dispose()
