@@ -61,6 +61,8 @@ class LiveWs(private val host: String, private val port: Int, private val token:
         if (ws != null || closedByUs || paused || scheduler.isShutdown) return
         if (host.isBlank() || port <= 0) return // not paired yet; HTTP callers no-op the same way
         // Secure only: wss to the stored PC address, pinned to the stored key, token from the loaded record.
+        // Null host/port/token: the websocket holds no captured triple of its own - it opens from the
+        // record itself, so there is no stale caller value to enforce (R12's explicit current-only case).
         val cred = when (val d = RequestGate.decide(HelperClient.pairingSource, null, null, null)) {
             is RequestGate.Decision.Allow -> d.credential
             RequestGate.Decision.KeyChanged -> { keyChanged = true; return }   // shared state: a new socket object cannot start over
