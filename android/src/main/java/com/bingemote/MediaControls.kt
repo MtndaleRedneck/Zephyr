@@ -129,7 +129,7 @@ class MediaControlsService : Service() {
                     try { HelperClient.volumeGet(ep.host, ep.port, ep.token) } catch (_: Exception) { null }
                 else null
                 if (helper != null) {
-                    val (win, winMuted) = helper
+                    val win = helper.volume; val winMuted = helper.mute
                     // A re-pair mid-sequence drops the rest instead of redirecting it onto
                     // the new pairing: the get above belongs to the OLD pairing's PC.
                     fun stillCurrent(): Boolean {

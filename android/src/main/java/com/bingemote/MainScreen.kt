@@ -248,6 +248,10 @@ private fun HomeContent(
                 } else if (remote.helperNotice) {
                     Spacer(Modifier.height(6.dp))
                     Text("Zephyr VLC Remote on the PC isn't answering - open it to use mouse, keyboard and PC volume.", color = OnAccentSub, fontSize = 13.sp)
+                } else if (remote.pcUpdateVersion != null) {
+                    // Connected and a PC update is waiting: the note always shows.
+                    Spacer(Modifier.height(6.dp))
+                    Text("Zephyr VLC Remote ${remote.pcUpdateVersion} is ready for the PC - open Zephyr VLC Remote on the PC to update.", color = OnAccentSub, fontSize = 13.sp)
                 }
             }
             // S11: the saved PC appeared at a NEW address. The saved token never
