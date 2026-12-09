@@ -69,6 +69,9 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     // The last good PC listing (rows + path): switching back to the PC tab shows THESE while
     // the fresh load runs, instead of a full-screen "Loading...".
     var pcCache by remember { mutableStateOf<Pair<List<BrowseItem>, String>?>(null) }
+    // One-shot signal consumed by the LaunchedEffect after load()'s declaration (local
+    // functions can only reference locals declared above them, and load is declared later).
+    var pairingChangedReload by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     // Orders loader results: a superseded load must not write items/path/loading/error (see LoadGate).
@@ -503,6 +506,36 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         loadVlc(dir, restore)
     }
 
+    /** The shown PC listing belongs to the source and pairing it was loaded under: a re-pair
+     *  or a source change since makes every shown item the OLD PC's path (same guard as
+     *  BingeMote's Movies tab). */
+    fun listingPairingStale(): Boolean {
+        val wantZephyr = remote.store.selectedSource == Source.ZEPHYR
+        return when {
+            wantZephyr != viaZephyr -> true   // the listing came from the other source entirely
+            viaZephyr -> listedZ != null && !listedZ!!.same(remote.store.zephyrTarget())
+            viaHelper -> listedTok != null && listedTok != remote.store.helperEndpoint().token
+            else -> listedVlc != null && !remote.store.helperVlcSnapshot().sameTarget(listedVlc)
+        }
+    }
+
+    /** A stale listing is never shown on the new PC: drop it and reload from the current
+     *  pairing's root instead (the same self-refresh the reconnect banner does). */
+    fun reloadAfterPairingChange() {
+        error = "The pairing changed. Reloaded the folder from the current PC."
+        items = emptyList()
+        pcCache = null
+        scrollStack.clear()
+        resumeAsk = null
+        pairingChangedReload = true   // consumed by the LaunchedEffect below load()
+    }
+
+    // The reload a stale-listing rejection asked for (declared here because load() is local).
+    // load(root) is the root in every mode: toRel(root) is "" for the helper and the player, the absolute root for VLC.
+    LaunchedEffect(pairingChangedReload) {
+        if (pairingChangedReload) { pairingChangedReload = false; load(root) }
+    }
+
     fun switchOrigin(o: Origin) {
         if (origin == o) return
         origin = o
@@ -516,7 +549,10 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             if (cached != null) { items = cached.first; path = cached.second }
             else items = emptyList()
             loading = true
-            load(path)
+            // The retained path comes from the DISPLAYED PC listing: after a re-pair it is
+            // an old-PC path, so reload from the current pairing's root instead. load()
+            // itself stays unguarded - it is the reload funnel.
+            if (listingPairingStale()) reloadAfterPairingChange() else load(path)
         }
     }
 
