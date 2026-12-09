@@ -38,7 +38,7 @@ class CancelGestureTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private var lastLaunch: String? = null
-        val pkg = instrumentation.targetContext.packageName
+    private val pkg = instrumentation.targetContext.packageName
 
     private fun launch(style: String): android.graphics.Rect {
         device.wakeUp()

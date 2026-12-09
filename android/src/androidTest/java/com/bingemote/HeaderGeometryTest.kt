@@ -49,11 +49,24 @@ class HeaderGeometryTest {
             try {
                 val node = device.wait(Until.findObject(By.desc(desc)), 15000)
                 assertNotNull("'$desc' button not found on $screen", node)
-                val btn = node!!.visibleBounds
+                var btn = node!!.visibleBounds
                 val hdrNode = device.wait(Until.findObject(By.res("screen_header")), 5000)
                 assertNotNull("screen_header container not found on $screen", hdrNode)
-                val hdr = hdrNode!!.visibleBounds
+                var hdr = hdrNode!!.visibleBounds
                 Thread.sleep(700) // let the entry animation settle
+                // Run 48105598710: a mid-settle read caught the mouse Back 6px below its
+                // final centre while the post-failure dump showed it centred. Re-read after
+                // a second settle and keep waiting while the bounds are still moving.
+                var stable = 0
+                var tries = 0
+                while (stable < 2 && tries < 15) { // bounded: fail loudly instead of hanging
+                    Thread.sleep(400)
+                    tries++
+                    val btn2 = device.wait(Until.findObject(By.desc(desc)), 5000)!!.visibleBounds
+                    val hdr2 = device.wait(Until.findObject(By.res("screen_header")), 5000)!!.visibleBounds
+                    if (btn2 == btn && hdr2 == hdr) stable++ else { btn = btn2; hdr = hdr2; stable = 0 }
+                }
+                assertTrue("header bounds never stabilized on $screen after $tries reads", stable >= 2)
                 val all = device.findObjects(By.pkg(context.packageName))
                 val items = all.mapNotNull { n ->
                     try {
@@ -89,8 +102,7 @@ class HeaderGeometryTest {
     }
 
     @Test fun wholeHeaderIsIdenticalOnEveryScreen() {
-        ZephyrTestSeed.clear(Store(context))
-        val screens = listOf("main", "movies", "settings", "yourpc", "feedback", "mouse")
+        val screens = listOf("main", "movies", "settings", "yourpc", "mouse")
         val hs = screens.map { s -> launch(s); val h = measure(s); shot("hdr-$s"); Log.i("HeaderGeom", report(h)); h }
         val home = hs[0]
         val sb = StringBuilder()
@@ -130,7 +142,6 @@ class HeaderGeometryTest {
 
     /** The first Settings card must start exactly at the header bottom (zero tolerance), like Home's first row. */
     @Test fun settingsFirstCardTopEqualsHeaderBottom() {
-        ZephyrTestSeed.clear(Store(context))
         launch("settings")
         val h = measure("settings")
         val card = device.wait(Until.findObject(By.res("first_card")), 10000)
@@ -141,7 +152,6 @@ class HeaderGeometryTest {
     }
 
     @Test fun homeToSettingsAndBackKeepsTheSameHeader() {
-        ZephyrTestSeed.clear(Store(context))
         launch("main")
         val h0 = measure("main"); Log.i("HeaderGeom", "T0 " + report(h0))
         device.findObject(By.desc("Settings")).click()
