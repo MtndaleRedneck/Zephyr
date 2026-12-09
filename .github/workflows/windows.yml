@@ -16,6 +16,10 @@ on:
         description: 'Run the published 2.0.2 to candidate migration smoke (needs an explicit go)'
         type: boolean
         default: false
+      narrow_capture:
+        description: 'Render narrow-window (480px) Home and playing-bar captures and skip the standard capture sections'
+        type: boolean
+        default: false
 
 # Windows player: build, tests, real-VLC proof, installer, desktop captures.
 # Runs only when Windows-side files change.
@@ -410,7 +414,8 @@ jobs:
         # poll-close of the first-run Settings window adds seconds per leg.
         timeout-minutes: 10
         shell: pwsh
-        run: scripts/pc_desktop_capture.ps1
+        run: |
+          if ('${{ inputs.narrow_capture }}' -eq 'true') { scripts/pc_desktop_capture.ps1 -Narrow } else { scripts/pc_desktop_capture.ps1 }
       - name: Install + update continuity smoke (real installer)
         if: always()
         timeout-minutes: 8

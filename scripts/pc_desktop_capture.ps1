@@ -1,4 +1,4 @@
-param([switch]$HomeOnly)
+param([switch]$HomeOnly, [switch]$Narrow)
 # Real-desktop capture of the actual ZephyrPlayer.exe on the Windows runner.
 # Framing rules (review grade): the app window is resized to fit the
 # runner's 1024x768 virtual screen so NO part is clipped, and every capture is
@@ -539,6 +539,36 @@ Start-Sleep -Seconds 2
 Close-PairingWindow $pH
 $sz1b = CaptureWindow $hwH "$env:RUNNER_TEMP/pc-home-library.png"
 StopZephyr
+if ($Narrow) {
+    # Narrow-window renders for design review: Home with the library populated
+    # and a playing window with the bar revealed, both at 480 px wide. Runs
+    # while the paired fixture is still in place so no first-run overlay shows.
+    $nx = [int](($vs.Width - 480) / 2)
+    $pN = Start-Process -FilePath "windows/capture-out/ZephyrPlayer.exe" -PassThru
+    $hwN = Wait-MainWindow $pN 15
+    Close-PairingWindow $pN
+    if ($hwN -ne [System.IntPtr]::Zero) {
+        [ZWU32]::SetWindowPos($hwN, [System.IntPtr]::Zero, $nx, 4, 480, 760, $SWP_NOZORDER) | Out-Null
+        Start-Sleep -Seconds 2
+    }
+    [ZWU32]::SetForegroundWindow($hwN) | Out-Null
+    Start-Sleep -Seconds 1
+    $null = CaptureWindow $hwN "$env:RUNNER_TEMP/pc-home-narrow.png"
+    StopZephyr
+    $pN2 = Start-Process -FilePath "windows/capture-out/ZephyrPlayer.exe" -ArgumentList "--play=http://127.0.0.1:8901/s/tok/1" -PassThru
+    $hwN2 = Wait-PlaybackWindow $pN2 20
+    Close-PairingWindow $pN2
+    if ($hwN2 -ne [System.IntPtr]::Zero) {
+        [ZWU32]::SetWindowPos($hwN2, [System.IntPtr]::new(-1), $nx, 4, 480, 760, 0) | Out-Null
+        Start-Sleep -Seconds 3
+    }
+    WakeControls
+    Start-Sleep -Milliseconds 700
+    $null = CaptureWindow $hwN2 "$env:RUNNER_TEMP/pc-bar-narrow.png"
+    StopZephyr
+    Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+    return
+}
 if (-not $HomeOnly) { Remove-Item (Join-Path $cfgDir 'paired.json') -Force -ErrorAction SilentlyContinue }
 if ($HomeOnly) {
     if ($sz1b -eq '0 x 0') { throw 'Home visual capture missing' }
