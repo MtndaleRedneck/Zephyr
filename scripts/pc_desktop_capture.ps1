@@ -929,7 +929,7 @@ $restartHidden = Measure-Bar "$env:RUNNER_TEMP/pc-replay-hidden.png"
 WakeControls
 $null = CaptureWindow $hwRestart "$env:RUNNER_TEMP/pc-replay-shown.png"
 $restartShown = Measure-Bar "$env:RUNNER_TEMP/pc-replay-shown.png"
-if ($restartHidden[1] -ge 40 -or $restartShown[0] -lt 2 -or $restartShown[1] -lt 40) { throw "Mouse recovery failed after Home/replay" }
+if ($restartHidden[1] -ge 12 -or $restartShown[0] -lt 30 -or $restartShown[1] -lt 12) { throw "Mouse recovery failed after Home/replay" }
 "Home/replay mouse-only recovery passed" | Add-Content "$env:RUNNER_TEMP/pc-mouse-recovery.txt"
 [ZWU32]::SetCursorPos(5, 5) | Out-Null
 StopZephyr
@@ -968,7 +968,7 @@ function Prove-MouseRecovery($handle, $mode) {
         WakeControls
         $null = CaptureWindow $handle "$env:RUNNER_TEMP/pc-cycle-shown.png"
         $shown = Measure-Bar "$env:RUNNER_TEMP/pc-cycle-shown.png"
-        $ok = ($hidden[1] -lt 40 -and $shown[0] -ge 2 -and $shown[1] -ge 40)
+        $ok = ($hidden[1] -lt 12 -and $shown[0] -ge 30 -and $shown[1] -ge 12)
         "$mode cycle=$cycle hidden=$($hidden[1]) shown=$($shown[0])/$($shown[1]) ok=$ok" | Add-Content "$env:RUNNER_TEMP/pc-mouse-recovery.txt"
         if (-not $ok) { $failures++ }
     }
