@@ -260,10 +260,12 @@ function Measure-Bar($path) {
     # per-row run of track gray as % of width; edge-touching runs count here because
     # window chrome is #0C0C0E/#26262D, never #4A4A52 - the old bright near-gray
     # rule had to reject edge runs because the taskbar separator matched it.
-    # The bar gate is orange>=30 + trackRun>=25; a post-autohide frame scores 0/0.
-    # The control gate matches (>=30 / >=25). The render's own track spans ~31% of
-    # its 800px width (labels/buttons flank it), so 30 left no margin: 25 keeps the
-    # gate far above a hidden bar (0%) without kissing the signature.
+    # The bar gate is orange>=30 + trackRun>=12; a post-autohide frame scores 0/0.
+    # The control gate matches (>=30 / >=12). The redesigned bar is a ~280px card whose
+    # seek track is ~160px, about 20% of an 800px frame (measured on the CI control
+    # render, run 48246596305), so the old 30% could never pass. 12% sits well under the
+    # real 20% and far above a hidden bar (0%); the exact #4A4A52 colour still rejects
+    # everything that is not the track.
     # The bar body occupies roughly the bottom third (about y 0.64-0.95 in an 800x500
     # capture; the time labels ~0.67, the seek track ~0.72-0.82). A 0.75+ band
     # missed BOTH signatures (round-7 review C). 0.55 keeps full margin while the
@@ -842,7 +844,7 @@ if (Test-Path $ctrlRender) {
     $base.Dispose()
     $mCtrl = Measure-Bar "$env:RUNNER_TEMP/pc-bar-positivecontrol.png"
     Write-Host "bar metric positive control: orange=$($mCtrl[0]) trackRun=$($mCtrl[1])%"
-    if (-not ($mCtrl[0] -ge 30 -and $mCtrl[1] -ge 25)) { throw "bar metric positive control FAILED: a known bar render scored orange=$($mCtrl[0]) trackRun=$($mCtrl[1])% - the metric is blind, no bar verdict is meaningful" }
+    if (-not ($mCtrl[0] -ge 30 -and $mCtrl[1] -ge 12)) { throw "bar metric positive control FAILED: a known bar render scored orange=$($mCtrl[0]) trackRun=$($mCtrl[1])% - the metric is blind, no bar verdict is meaningful" }
     # The default-style render must score too: a metric that only sees gold would
     # pass this control and still be blind to what users actually get.
     $ctrlOrange = "$env:RUNNER_TEMP/pc-controlbar-render-orange.png"
@@ -859,7 +861,7 @@ if (Test-Path $ctrlRender) {
         $baseO.Dispose()
         $mCtrlO = Measure-Bar "$env:RUNNER_TEMP/pc-bar-positivecontrol-orange.png"
         Write-Host "bar metric orange positive control: orange=$($mCtrlO[0]) trackRun=$($mCtrlO[1])%"
-        if (-not ($mCtrlO[0] -ge 30 -and $mCtrlO[1] -ge 25)) { throw "bar metric ORANGE positive control FAILED: the default-style render scored orange=$($mCtrlO[0]) trackRun=$($mCtrlO[1])% - the metric is blind to the default style" }
+        if (-not ($mCtrlO[0] -ge 30 -and $mCtrlO[1] -ge 12)) { throw "bar metric ORANGE positive control FAILED: the default-style render scored orange=$($mCtrlO[0]) trackRun=$($mCtrlO[1])% - the metric is blind to the default style" }
     } else { Write-Host "::warning::orange control-bar render missing - orange positive control skipped" }
 } else { Write-Host "::warning::control-bar render missing - positive control skipped" }
 Remove-Item "$env:RUNNER_TEMP/pc-bar-phonestart.png" -ErrorAction SilentlyContinue
@@ -876,7 +878,7 @@ foreach ($i in 1..40) {
             $m = Measure-Bar "$env:RUNNER_TEMP/pc-bar-poll.png"
             $barStartGolden = $m[0]; $barStartSeek = $m[1]
             Write-Host "phone-start poll ${i}: video=$vidStart orange=$barStartGolden trackRun=$barStartSeek%"
-            if ($vidStart -ge 3000 -and $barStartGolden -ge 30 -and $barStartSeek -ge 25) {
+            if ($vidStart -ge 3000 -and $barStartGolden -ge 30 -and $barStartSeek -ge 12) {
                 # The FIRST frame that has real video AND the bar is the proof; later
                 # polls must not overwrite it with a post-autohide frame (round-7 C).
                 Copy-Item "$env:RUNNER_TEMP/pc-bar-poll.png" "$env:RUNNER_TEMP/pc-bar-phonestart.png" -Force
@@ -941,10 +943,10 @@ $mAuto        = Measure-Bar "$env:RUNNER_TEMP/pc-bar-autohide.png"
 $mPaused      = Measure-Bar "$env:RUNNER_TEMP/pc-bar-paused.png"
 $vidParkedPx  = Measure-Video "$env:RUNNER_TEMP/pc-bar-parked.png"
 $mParked      = Measure-Bar "$env:RUNNER_TEMP/pc-bar-parked.png"
-$barOnStart  = ($mStart[0]  -ge 30 -and $mStart[1]  -ge 25)
-$barOnAuto   = ($mAuto[0]   -ge 30 -and $mAuto[1]   -ge 25)
-$barOnPaused = ($mPaused[0] -ge 30 -and $mPaused[1] -ge 25)
-$barOnParked = ($mParked[0] -ge 30 -and $mParked[1] -ge 25)
+$barOnStart  = ($mStart[0]  -ge 30 -and $mStart[1]  -ge 12)
+$barOnAuto   = ($mAuto[0]   -ge 30 -and $mAuto[1]   -ge 12)
+$barOnPaused = ($mPaused[0] -ge 30 -and $mPaused[1] -ge 12)
+$barOnParked = ($mParked[0] -ge 30 -and $mParked[1] -ge 12)
 $vidOkAuto   = ($vidAutoPx   -ge 3000)
 $vidOkParked = ($vidParkedPx -ge 3000)
 
