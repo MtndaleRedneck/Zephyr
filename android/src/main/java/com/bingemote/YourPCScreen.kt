@@ -41,7 +41,7 @@ fun YourPCScreen(remote: RemoteState, scrollState: ScrollState, onBack: () -> Un
     val needsRepair = pairing is PairedCredential.State.NeedsRepair || pairing is PairedCredential.State.Blocked
     val keyChanged = if (zephyr) remote.zephyrKeyChanged else remote.keyChanged
     // The PC answering 401 to this phone's token: the pairing exists locally but the PC refuses it.
-    val refusedByPc = if (zephyr) remote.shownSource == Source.ZEPHYR && remote.unpaired else remote.unpaired
+    val refusedByPc = remote.unpaired && (zephyr == (remote.shownSource == Source.ZEPHYR))
     // Green only when a live pairing actually reaches the PC; every other state says what it is.
     val connected = paired && !unpaired && !needsRepair && !unreachable && !keyChanged && !refusedByPc
     val title = when {
