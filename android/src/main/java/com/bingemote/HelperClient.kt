@@ -59,7 +59,7 @@ object HelperClient {
     private fun credential(): PairedCredential = pairingSource() ?: throw if (pairingNeedsRepair()) NeedsPcUpdate() else NotPairedSecurely()
 
     /** Only https to the stored PC address, pinned to the stored key; the address and token args must still match that record (the token is the pairing the call was made for); nothing is sent otherwise. */
-    private fun secureOpen(host: String, port: Int, expectedToken: String, path: String, connectMs: Int = 4000, readMs: Int = 5000): HttpURLConnection {
+    private fun secureOpen(host: String, port: Int, path: String, expectedToken: String, connectMs: Int = 4000, readMs: Int = 5000): HttpURLConnection {
         val c = when (val d = RequestGate.decide(pairingSource, host, port, expectedToken)) {
             is RequestGate.Decision.Allow -> d.credential
             RequestGate.Decision.NotPaired -> throw if (pairingNeedsRepair()) NeedsPcUpdate() else NotPairedSecurely()
@@ -89,7 +89,7 @@ object HelperClient {
     }
 
     private fun post(host: String, port: Int, path: String, body: JSONObject, token: String, timeoutMs: Int = 5000) {
-        val c = secureOpen(host, port, token, path, timeoutMs, timeoutMs)
+        val c = secureOpen(host, port, path, token, timeoutMs, timeoutMs)
         try {
             c.connectTimeout = timeoutMs
             c.readTimeout = timeoutMs
@@ -119,7 +119,7 @@ object HelperClient {
     } catch (e: Exception) { false }
 
     private fun get(host: String, port: Int, path: String, token: String, timeoutMs: Int = 5000): JSONObject {
-        val c = secureOpen(host, port, token, path, timeoutMs, timeoutMs)
+        val c = secureOpen(host, port, path, token, timeoutMs, timeoutMs)
         try {
             c.connectTimeout = timeoutMs
             c.readTimeout = timeoutMs
@@ -196,7 +196,7 @@ object HelperClient {
 
     private fun relayCall(path: String, body: JSONObject, connectMs: Int, readMs: Int): String {
         val c = credential()
-        val conn = secureOpen(c.host, c.port, c.token, path, connectMs, readMs)
+        val conn = secureOpen(c.host, c.port, path, c.token, connectMs, readMs)
         try {
             conn.connectTimeout = connectMs
             conn.readTimeout = readMs
@@ -279,7 +279,7 @@ object HelperClient {
 
     /** Subtitle-only bounded transport. Cleanup closes rather than draining an untrusted body. */
     private fun subtitleRequest(host: String, port: Int, token: String, path: String, body: JSONObject? = null, timeoutMs: Int = 6000): JSONObject {
-        val c = secureOpen(host, port, token, path, minOf(timeoutMs, 5000), timeoutMs)
+        val c = secureOpen(host, port, path, token, minOf(timeoutMs, 5000), timeoutMs)
         val deadline = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
         val stopper = deadline.schedule({ c.disconnect() }, timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
         try {
@@ -381,7 +381,7 @@ object HelperClient {
 
     /** post() that returns the response body (/movies/play answers carry the resume question). */
     private fun postForBody(host: String, port: Int, path: String, body: JSONObject, token: String, timeoutMs: Int = 5000): String {
-        val c = secureOpen(host, port, token, path, timeoutMs, timeoutMs)
+        val c = secureOpen(host, port, path, token, timeoutMs, timeoutMs)
         try {
             c.connectTimeout = timeoutMs
             c.readTimeout = timeoutMs
@@ -520,7 +520,7 @@ object HelperClient {
     /** Same POST, but the HTTP status travels with the body: (status, body), status 0 when no
      *  answer arrived at all, body null on any refusal or error. */
     private fun postJsonWithStatus(host: String, port: Int, path: String, token: String, body: JSONObject): Pair<Int, JSONObject?> {
-        val c = try { secureOpen(host, port, token, path) } catch (e: Exception) { return 0 to null }
+        val c = try { secureOpen(host, port, path, token) } catch (e: Exception) { return 0 to null }
         try {
             c.connectTimeout = 4000; c.readTimeout = 4000
             c.requestMethod = "POST"; c.doOutput = true
@@ -621,7 +621,7 @@ object HelperClient {
 
     /** Windows system volume, 0-100, and mute. Throws Unreachable when the helper does not answer. */
     fun volumeGet(host: String, port: Int, token: String): Pair<Int, Boolean> {
-        val c = secureOpen(host, port, token, "/volume/get", 1500, 5000)
+        val c = secureOpen(host, port, "/volume/get", token, 1500, 5000)
         try {
             c.connectTimeout = 1500; c.readTimeout = 5000
             c.requestMethod = "POST"; c.doOutput = true
