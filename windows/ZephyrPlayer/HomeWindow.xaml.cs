@@ -215,9 +215,9 @@ namespace ZephyrPlayer
         private const double CrumbMaxWidth = 220;
         private readonly List<FrameworkElement> _crumbParts = new();
 
-        /// <summary>Friendly breadcrumb: folder names only, starting at the movies folder - never
-        /// the raw path above it. The full path still exists in RootPrefix (pure, test-covered) for
-        /// any surface that needs it, but the bar itself shows names only.</summary>
+        /// <summary>Friendly breadcrumb: the folders above the library root as plain names
+        /// (never the raw "C:\..." path, and no full-path tooltip - the design language's
+        /// path rule), then the tappable trail from the library root down.</summary>
         private void BuildBreadcrumb(string folder)
         {
             var crumbs = new List<Crumb>
@@ -231,6 +231,13 @@ namespace ZephyrPlayer
                 crumbs.Add(new Crumb(part, rel));
             }
             _crumbParts.Clear();
+            foreach (var prefix in RootPrefix(folder))
+                _crumbParts.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = prefix, Foreground = (Brush)FindResource("MutedBrush"), FontSize = 13,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0),
+                    MaxWidth = CrumbMaxWidth, TextTrimming = TextTrimming.CharacterEllipsis,
+                });
             for (var i = 0; i < crumbs.Count; i++)
             {
                 var crumb = crumbs[i];

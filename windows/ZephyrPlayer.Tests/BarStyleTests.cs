@@ -100,8 +100,8 @@ namespace ZephyrPlayer.Tests
                 // Settled units: 60 reads "1m", never raw seconds.
                 Assert.Equal("1m", ((TextBlock)w.FindName("SecondarySkipBackLabel")!).Text);
                 Assert.Equal("1m", ((TextBlock)w.FindName("SecondarySkipForwardLabel")!).Text);
-                // Secondary icons are double-triangles (fill restyles, no ring).
-                Assert.Equal(Color.FromRgb(0xF5, 0xF5, 0xF7), ((SolidColorBrush)((System.Windows.Shapes.Shape)w.FindName("SecondarySkipForwardIcon")!).Stroke).Color);
+                // The "orange" colour set: secondary icons are orange too.
+                Assert.Equal(Color.FromRgb(0xF9, 0x7C, 0x02), ((SolidColorBrush)((System.Windows.Shapes.Shape)w.FindName("SecondarySkipForwardIcon")!).Stroke).Color);
                 // Filled play/pause = colored DISC: the design fills the ring and
                 // clears its stroke (hollow keeps the stroke instead). Assert the
                 // filled semantics, not the hollow one.

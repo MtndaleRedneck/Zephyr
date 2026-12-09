@@ -121,7 +121,10 @@ namespace ZephyrPlayer.Tests
                 Assert.Equal(Brand.Orange, Ring("SkipBackRing"));
                 Assert.Equal(white, ((SolidColorBrush)((TextBlock)preview.FindName("SkipBackLabel")!).Foreground).Color);
                 settings.IconStyle = "filled"; Pump(); Pump();
-                Assert.Equal(Brand.Orange, ((SolidColorBrush)((System.Windows.Shapes.Shape)preview.FindName("PlayRing")!).Fill).Color);
+                // Filled disc in an accent style: the accent ombre (matches the real bar).
+                var previewPlayFill = Assert.IsType<LinearGradientBrush>(((System.Windows.Shapes.Shape)preview.FindName("PlayRing")!).Fill);
+                Assert.Equal(Color.FromRgb(0xFA, 0x96, 0x35), previewPlayFill.GradientStops[0].Color);
+                Assert.Equal(Brand.Orange, previewPlayFill.GradientStops[1].Color);
                 settings.ShowSpeed = false; settings.ShowSleepTimer = false; Pump(); Pump();
                 Assert.Equal(Visibility.Collapsed, ((UIElement)preview.FindName("SpeedButton")!).Visibility);
                 Assert.Equal(Visibility.Collapsed, ((UIElement)preview.FindName("SleepButton")!).Visibility);
