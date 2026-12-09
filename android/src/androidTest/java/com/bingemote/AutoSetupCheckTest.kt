@@ -81,7 +81,6 @@ class AutoSetupCheckTest {
 
     private fun helperServer(configured: Boolean, pending: Boolean, adoptPassword: String? = null, adoptCalls: AtomicInteger? = null, relayTarget: Int? = null, relayPassword: String? = null, vlcAuth: String? = null, adoptError: Int = 410): FakeServer =
         FakeServer(tls = true) { _, path, _, body ->
-            DIAG.add(path)
             when {
                 path == "/vlc/setup-status" -> 200 to ("{\"configured\":$configured,\"pending\":$pending" + (if (vlcAuth != null) ",\"vlcAuth\":\"$vlcAuth\"" else "") + "}")
                 // The real helper relays the phone's VLC requests to loopback VLC with the PC's current password.
@@ -120,8 +119,6 @@ class AutoSetupCheckTest {
         } finally { helper.stop(); vlc.stop() }
     }
 
-    private val DIAG = java.util.Collections.synchronizedList(mutableListOf<String>())
-
     @Test
     fun stalePhoneCopyIsHarmlessWhenPcRelays() {
         // Relay world: the probe runs with the PC's current password, never the phone's stored
@@ -132,13 +129,16 @@ class AutoSetupCheckTest {
         val adoptCalls = AtomicInteger(0)
         val vlc = vlcServer("pw-2") // VLC only takes the PC's current password
         val helper = helperServer(configured = true, pending = false, adoptPassword = "pw-2", adoptCalls = adoptCalls, relayTarget = vlc.port, relayPassword = "pw-2")
+        // The instrumented run points Vlc.transport at the stored password directly (StubVlcTransportListener); this test is about the
+        // relay world, where the PC's password is used, so it puts the product relay back for its duration and restores the stub.
+        val stubTransport = Vlc.transport
+        Vlc.transport = { page, query, connectMs, readMs -> HelperClient.vlcRelay(page, query, connectMs, readMs) }
         try {
             store.vlcPort = vlc.port; pairWithHelper(store, helper.port, "stale") // the phone's copy is wrong
-            val outcomeDiag = AutoSetupCheck.run(store)
-            assertEquals("DIAG outcome=$outcomeDiag paths=$DIAG pw=${store.vlcPassword} port=${store.vlcPort} vport=${vlc.port}", AutoSetupCheck.Outcome.OK, outcomeDiag)
-            assertEquals("DIAG adopt paths=$DIAG outcome=$outcomeDiag", 0, adoptCalls.get()) // the phone's copy is never probed: nothing to heal
+            assertEquals(AutoSetupCheck.Outcome.OK, AutoSetupCheck.run(store))
+            assertEquals(0, adoptCalls.get()) // the phone's copy is never probed: nothing to heal
             assertEquals("stale", store.vlcPassword) // the stored copy is untouched
-        } finally { helper.stop(); vlc.stop() }
+        } finally { Vlc.transport = stubTransport; helper.stop(); vlc.stop() }
     }
 
     @Test
