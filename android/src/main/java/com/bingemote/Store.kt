@@ -342,6 +342,32 @@ class Store internal constructor(
     /** Usable only when Secure. Legacy-only, interrupted, corrupt or unreadable storage is never usable. */
     internal fun helperPairing(): PairedCredential.State = SecurePairSave.load(securePairStore)
 
+    /** The pairing mutation generation (see [PairingPublication.version]): a volatile read, safe on Main. */
+    val pairingGeneration: Long get() = PairingPublication.version
+
+    /** ONE locked capture of the pairing status (helper token present? VLC password present?) AND the pairing
+     *  generation of the SAME state: two separate getter reads could mix one pairing's token with another's
+     *  password. Uses the SAME property getters with their existing fallback/blank/broken semantics - only the
+     *  atomicity and the generation are added. Same role as BingeMote's pairingStatusWithGeneration, on this
+     *  app's writer-lock idiom. */
+    fun pairingStatusWithGeneration(): Triple<Boolean, Boolean, Long> =
+        SecurePairSave.underWriteLock { Triple(helperToken.isNotBlank(), vlcPassword.isNotBlank(), PairingPublication.version) }
+
+    /** The save's outcome and its post-publish generation from the SAME locked section: the generation is bound
+     *  to THIS save, never a blind later read. save() republishes at its own outermost section exit (bumping the
+     *  generation) before this returns, and the write lock keeps any other writer from landing in between. */
+    internal fun savePairingAndGeneration(host: String, port: Int, pcName: String, vlcPassword: String?, proof: SecureHttp.BoundPin, pcId: String): Pair<SecurePairSave.Outcome, Long?> =
+        SecurePairSave.underWriteLock {
+            val r = SecurePairSave.save(securePairStore, host, port, pcName, vlcPassword, proof, pcId)
+            r to (if (r == SecurePairSave.Outcome.SAVED) PairingPublication.version else null)
+        }
+
+    /** Atomic check+run gate for live-state publishes: [block] runs only while the pairing generation is still
+     *  [gen], inside the SAME lock every pairing mutation takes, so a repair or forget can never slip between the
+     *  check and the publish. [block] must be pure in-memory state assignment - no IO and no suspension under the lock. */
+    internal fun <T> runIfPairingCurrent(gen: Long, block: () -> T): T? =
+        SecurePairSave.underWriteLock { if (PairingPublication.version == gen) block() else null }
+
     /** host, port and token read from ONE load of the stored record, for any operation that needs all three. Separate getters
      *  each load again, so a move between two of them could mix an old host with a new port. Not secure = plain fallback values, which
      *  the secure transport never sends. */
