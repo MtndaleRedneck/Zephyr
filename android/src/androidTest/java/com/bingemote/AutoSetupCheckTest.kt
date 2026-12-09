@@ -79,10 +79,12 @@ class AutoSetupCheckTest {
             else 401 to "{}"
         }.start()
 
-    private fun helperServer(configured: Boolean, pending: Boolean, adoptPassword: String? = null, adoptCalls: AtomicInteger? = null, vlcAuth: String? = null, adoptError: Int = 410): FakeServer =
+    private fun helperServer(configured: Boolean, pending: Boolean, adoptPassword: String? = null, adoptCalls: AtomicInteger? = null, relayTarget: Int? = null, relayPassword: String? = null, vlcAuth: String? = null, adoptError: Int = 410): FakeServer =
         FakeServer(tls = true) { _, path, _, body ->
             when {
                 path == "/vlc/setup-status" -> 200 to ("{\"configured\":$configured,\"pending\":$pending" + (if (vlcAuth != null) ",\"vlcAuth\":\"$vlcAuth\"" else "") + "}")
+                // The real helper relays the phone's VLC requests to loopback VLC with the PC's current password.
+                path == "/vlc/relay" && relayTarget != null -> VlcRelayForward.forward(relayTarget, relayPassword, body)
                 path == "/vlc/adopt" && adoptPassword != null && !body.contains("\"ack\":true") -> {
                     adoptCalls?.incrementAndGet()
                     200 to """{"password":"$adoptPassword"}"""
@@ -92,6 +94,65 @@ class AutoSetupCheckTest {
                 else -> 404 to "{}"
             }
         }.start()
+
+    /** Pair through the real secure save path (fixture shape): the store learns the helper
+     *  endpoint exactly as a real pairing commit leaves it. A null vlcPassword is the
+     *  blank-copy case (the pair reply carried no password). */
+    private fun pairWithHelper(store: Store, helperPort: Int, vlcPassword: String?) {
+        store.host = "127.0.0.1"; store.helperPort = helperPort
+        ZephyrTestSeed.seedHelper(store, "127.0.0.1", helperPort, vlcPassword ?: "")
+    }
+
+    @Test
+    fun stalePhonePasswordWithSpentGrantIsIncomplete() {
+        // The PC's copy is the same superseded password the phone holds, VLC has the
+        // current one (relay 401 -> 422 -> the one allowed heal), and the one-shot adopt grant
+        // is already spent (410) - the heal can NEVER fix it. A spent grant is "setup
+        // didn't finish" (INCOMPLETE), never "try again in a moment" - a retry claim
+        // would loop forever against a dead grant.
+        val store = freshStore()
+        val vlc = vlcServer("new-pw")
+        val helper = helperServer(configured = true, pending = false, adoptPassword = null, relayTarget = vlc.port, relayPassword = "old-pw")
+        try {
+            store.vlcPort = vlc.port; pairWithHelper(store, helper.port, "old-pw")
+            assertEquals(AutoSetupCheck.Outcome.INCOMPLETE, AutoSetupCheck.run(store))
+        } finally { helper.stop(); vlc.stop() }
+    }
+
+    @Test
+    fun stalePhoneCopyIsHarmlessWhenPcRelays() {
+        // Relay world: the probe runs with the PC's current password, never the phone's stored
+        // copy - a stale copy on the phone breaks nothing and triggers no adoption fetch.
+        // (The adopt-heal still covers the PC's copy being refused and the blank-copy backfill;
+        // see refusedWithSpentGrantIsIncomplete and noPasswordAtPairFinishHealsThroughAdopt.)
+        val store = freshStore()
+        val adoptCalls = AtomicInteger(0)
+        val vlc = vlcServer("pw-2") // VLC only takes the PC's current password
+        val helper = helperServer(configured = true, pending = false, adoptPassword = "pw-2", adoptCalls = adoptCalls, relayTarget = vlc.port, relayPassword = "pw-2")
+        try {
+            store.vlcPort = vlc.port; pairWithHelper(store, helper.port, "stale") // the phone's copy is wrong
+            assertEquals(AutoSetupCheck.Outcome.OK, AutoSetupCheck.run(store))
+            assertEquals(0, adoptCalls.get()) // the phone's copy is never probed: nothing to heal
+            assertEquals("stale", store.vlcPassword) // the stored copy is untouched
+        } finally { helper.stop(); vlc.stop() }
+    }
+
+    @Test
+    fun noPasswordAtPairFinishHealsThroughAdopt() {
+        // Pair-recovery: the pair reply carried NO password (the PC could not verify the
+        // vlcrc at the commit boundary - the explicit-null reply) but the PC has one
+        // configured. The relay never probes the phone's copy, so a blank copy would wedge
+        // isFullyPaired forever: the check backfills it with the ONE allowed adopt heal,
+        // then the probe passes: OK - no re-pair, no "update your PC".
+        val store = freshStore()
+        val vlc = vlcServer("pw-9")
+        val helper = helperServer(configured = true, pending = false, adoptPassword = "pw-9", relayTarget = vlc.port, relayPassword = "pw-9")
+        try {
+            store.vlcPort = vlc.port; pairWithHelper(store, helper.port, null) // NO vlcPassword: the pair finished without one
+            assertEquals(AutoSetupCheck.Outcome.OK, AutoSetupCheck.run(store))
+            assertEquals("pw-9", store.vlcPassword)
+        } finally { helper.stop(); vlc.stop() }
+    }
 
     @Test
     fun configuredAndVlcAnswersIsOk() {
