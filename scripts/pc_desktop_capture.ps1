@@ -216,9 +216,10 @@ function CountDiff($pathA, $pathB, $x0f, $x1f, $y0f, $y1f) {
 # Pixel metrics via LockBits (fast byte-array scans - GetPixel loops are minutes-slow).
 # These judge ACTUAL content, not brightness (the 67b6ee4 brightness count mistook the
 # test pattern's own rainbow strip for the bar):
-#  - Measure-Bar: the bar's golden ElapsedText (#F0C23E) in the left of the band, and
-#    the seek track: a long contiguous run of near-gray bright pixels. Video gradients
-#    are saturated, not near-gray; solid color bars are narrower than 40% of the width.
+#  - Measure-Bar: the bar's orange Play disc / seek fill (#F97C02 ombre) anywhere in
+#    the band, and the seek track: a long run of the track's flat gray (#4A4A52).
+#    Video gradients are saturated, not that exact gray; orange video content alone
+#    never comes with the track run, so the AND rejects painted frames.
 #  - Measure-Video: SATURATED pixels (max-min channel > 60, max > 100). Black, white
 #    and gray transients (unrendered window) are not saturated.
 function Load-Band($path, $y0frac, $y1frac) {
@@ -251,42 +252,44 @@ function Measure-Video($path) {
 }
 function Measure-Bar($path) {
     if (-not (Test-Path $path)) { return @(0, 0) }
-    # Golden-threshold calibration (run 40492866626): the positive control - a KNOWN
-    # bar composited from the suite's own render at capture scale - scores golden=4,
-    # seekRun=86%. The bar gate is golden>=2 (half the control) + seekRun>=40; a
-    # post-autohide frame scores golden=0. The control gate matches (>=2 / >=40).
+    # Signature recalibrated for the Design Language bar (the 3.3.3 redesign dropped
+    # the golden ElapsedText: labels are now TextBrush #F5F5F7, the accent lives on
+    # the filled Play disc, the seek fill and the thumb stroke; the track is the
+    # flat #4A4A52 TrackBrush). orange = brand-orange pixels anywhere in the band
+    # (the filled disc scores in the hundreds at capture scale). trackRun = longest
+    # per-row run of track gray as % of width; edge-touching runs count here because
+    # window chrome is #0C0C0E/#26262D, never #4A4A52 - the old bright near-gray
+    # rule had to reject edge runs because the taskbar separator matched it.
+    # The bar gate is orange>=30 + trackRun>=30; a post-autohide frame scores 0/0.
+    # The control gate matches (>=30 / >=30).
     # The bar body occupies roughly the bottom third (about y 0.64-0.95 in an 800x500
-    # capture; the golden ElapsedText ~0.67, the seek track ~0.72-0.82). A 0.75+ band
+    # capture; the time labels ~0.67, the seek track ~0.72-0.82). A 0.75+ band
     # missed BOTH signatures (round-7 review C). 0.55 keeps full margin while the
-    # seek-run's near-gray requirement still rejects the test pattern's own content.
+    # track-run's exact-gray requirement still rejects the test pattern's own content.
     # The band stops at 0.93: below that sits window chrome / the taskbar top
     # separator - a full-width RGB(190,190,190) line there satisfies the near-gray
     # rule and scored seekRun=100% over a genuinely hidden bar (run 40960360181).
     $band = Load-Band $path 0.55 0.93
-    $golden = 0; $goldenBand = [int]($band.W * 0.24); $bestRun = 0
+    $orange = 0; $bestRun = 0
     for ($y = 0; $y -lt $band.H; $y++) {
         $run = 0
         for ($x = 0; $x -lt $band.W; $x++) {
             $o = $y * $band.S + $x * 4
             $b = $band.B[$o]; $g = $band.B[$o + 1]; $r = $band.B[$o + 2]
-            # ElapsedText signature: gold #F0C23E for an explicit "original" pick,
-            # brand orange #F97C02 for the default style. Counting only gold went
-            # blind the day the default became orange (b11db80 run: bar visible,
-            # seekRun 88%, golden 0).
-            $isGold = [math]::Abs($r - 240) -lt 28 -and [math]::Abs($g - 194) -lt 28 -and [math]::Abs($b - 62) -lt 40
-            $isOrange = $r -gt 227 -and [math]::Abs($g - 149) -lt 28 -and $b -lt 40
-            if ($x -lt $goldenBand -and ($isGold -or $isOrange)) { $golden++ }
-            if ([math]::Abs($r - $g) -lt 20 -and [math]::Abs($g - $b) -lt 20 -and $r -gt 65 -and $r -lt 235) { $run++ } else {
-                # Only runs bounded on BOTH sides by non-matching pixels count.
-                # A run touching a row edge is full-bleed chrome (taskbar
-                # separator, window border), never the inset seek track.
-                if ($run -gt 0 -and ($x - $run) -gt 0 -and $run -gt $bestRun) { $bestRun = $run }
+            # Brand orange: #F97C02 (seek fill, thumb stroke) and the lighter top of
+            # the Play-disc ombre (#FA9635). b<70 keeps both ends of the ombre.
+            if ($r -gt 225 -and $g -gt 115 -and $g -lt 185 -and $b -lt 70) { $orange++ }
+            # Track gray #4A4A52, tight tolerance: nothing else in the window or the
+            # chrome is this exact flat gray (card #26262D, outline #3A3A43 both miss).
+            if ([math]::Abs($r - 74) -lt 16 -and [math]::Abs($g - 74) -lt 16 -and [math]::Abs($b - 82) -lt 16) { $run++ } else {
+                if ($run -gt $bestRun) { $bestRun = $run }
                 $run = 0
             }
         }
-        # A run still open at the right edge touched it: reject (chrome, not track).
+        # Edge-touching runs count for the track color (see the calibration note).
+        if ($run -gt $bestRun) { $bestRun = $run }
     }
-    return @($golden, [int](100.0 * $bestRun / $band.W))
+    return @($orange, [int](100.0 * $bestRun / $band.W))
 }
 function ClickAt($xf, $yf) {
     # Real mouse click at a window-relative fraction (real functional input,
@@ -831,8 +834,8 @@ if (Test-Path $ctrlRender) {
     $base.Save("$env:RUNNER_TEMP/pc-bar-positivecontrol.png", [System.Drawing.Imaging.ImageFormat]::Png)
     $base.Dispose()
     $mCtrl = Measure-Bar "$env:RUNNER_TEMP/pc-bar-positivecontrol.png"
-    Write-Host "bar metric positive control: golden=$($mCtrl[0]) seekRun=$($mCtrl[1])%"
-    if (-not ($mCtrl[0] -ge 2 -and $mCtrl[1] -ge 40)) { throw "bar metric positive control FAILED: a known bar render scored golden=$($mCtrl[0]) seekRun=$($mCtrl[1])% - the metric is blind, no bar verdict is meaningful" }
+    Write-Host "bar metric positive control: orange=$($mCtrl[0]) trackRun=$($mCtrl[1])%"
+    if (-not ($mCtrl[0] -ge 30 -and $mCtrl[1] -ge 30)) { throw "bar metric positive control FAILED: a known bar render scored orange=$($mCtrl[0]) trackRun=$($mCtrl[1])% - the metric is blind, no bar verdict is meaningful" }
     # The default-style render must score too: a metric that only sees gold would
     # pass this control and still be blind to what users actually get.
     $ctrlOrange = "$env:RUNNER_TEMP/pc-controlbar-render-orange.png"
@@ -847,8 +850,8 @@ if (Test-Path $ctrlRender) {
         $baseO.Save("$env:RUNNER_TEMP/pc-bar-positivecontrol-orange.png", [System.Drawing.Imaging.ImageFormat]::Png)
         $baseO.Dispose()
         $mCtrlO = Measure-Bar "$env:RUNNER_TEMP/pc-bar-positivecontrol-orange.png"
-        Write-Host "bar metric orange positive control: golden=$($mCtrlO[0]) seekRun=$($mCtrlO[1])%"
-        if (-not ($mCtrlO[0] -ge 2 -and $mCtrlO[1] -ge 40)) { throw "bar metric ORANGE positive control FAILED: the default-style render scored golden=$($mCtrlO[0]) seekRun=$($mCtrlO[1])% - the metric is blind to the default style" }
+        Write-Host "bar metric orange positive control: orange=$($mCtrlO[0]) trackRun=$($mCtrlO[1])%"
+        if (-not ($mCtrlO[0] -ge 30 -and $mCtrlO[1] -ge 30)) { throw "bar metric ORANGE positive control FAILED: the default-style render scored orange=$($mCtrlO[0]) trackRun=$($mCtrlO[1])% - the metric is blind to the default style" }
     } else { Write-Host "::warning::orange control-bar render missing - orange positive control skipped" }
 } else { Write-Host "::warning::control-bar render missing - positive control skipped" }
 Remove-Item "$env:RUNNER_TEMP/pc-bar-phonestart.png" -ErrorAction SilentlyContinue
@@ -864,8 +867,8 @@ foreach ($i in 1..40) {
             $vidStart = Measure-Video "$env:RUNNER_TEMP/pc-bar-poll.png"
             $m = Measure-Bar "$env:RUNNER_TEMP/pc-bar-poll.png"
             $barStartGolden = $m[0]; $barStartSeek = $m[1]
-            Write-Host "phone-start poll ${i}: video=$vidStart golden=$barStartGolden seekRun=$barStartSeek%"
-            if ($vidStart -ge 3000 -and $barStartGolden -ge 2 -and $barStartSeek -ge 40) {
+            Write-Host "phone-start poll ${i}: video=$vidStart orange=$barStartGolden trackRun=$barStartSeek%"
+            if ($vidStart -ge 3000 -and $barStartGolden -ge 30 -and $barStartSeek -ge 30) {
                 # The FIRST frame that has real video AND the bar is the proof; later
                 # polls must not overwrite it with a post-autohide frame (round-7 C).
                 Copy-Item "$env:RUNNER_TEMP/pc-bar-poll.png" "$env:RUNNER_TEMP/pc-bar-phonestart.png" -Force
@@ -878,7 +881,7 @@ foreach ($i in 1..40) {
 if (-not $gotStart) {
     # Keep the last frame for inspection - honestly the LAST poll, not a mislabeled proof.
     if (Test-Path "$env:RUNNER_TEMP/pc-bar-poll.png") { Copy-Item "$env:RUNNER_TEMP/pc-bar-poll.png" "$env:RUNNER_TEMP/pc-bar-phonestart.png" -Force }
-    throw "phone-start bar proof never captured video AND bar together (video=$vidStart golden=$barStartGolden seekRun=$barStartSeek% after $([int]$swStart.Elapsed.TotalSeconds)s of polling)"
+    throw "phone-start bar proof never captured video AND bar together (video=$vidStart orange=$barStartGolden trackRun=$barStartSeek% after $([int]$swStart.Elapsed.TotalSeconds)s of polling)"
 }
 Start-Sleep -Seconds 5   # past the 3s idle timer, still playing
 $szBar2 = CaptureWindow $hwBar "$env:RUNNER_TEMP/pc-bar-autohide.png"
@@ -921,8 +924,8 @@ if ($restartHidden[1] -ge 40 -or $restartShown[0] -lt 2 -or $restartShown[1] -lt
 [ZWU32]::SetCursorPos(5, 5) | Out-Null
 StopZephyr
 Write-Host "phone-start bar captures: $sz / $szBar2 / $szBar3 / $szBar4"
-# C-1 verdict from ACTUAL bar signatures, not brightness: the golden ElapsedText
-# plus the full-width seek track mark the bar; saturated pixels mark real video.
+# C-1 verdict from ACTUAL bar signatures, not brightness: the orange Play
+# disc/seek fill plus the full-width seek track mark the bar; saturated pixels mark real video.
 $vidStartPx   = Measure-Video "$env:RUNNER_TEMP/pc-bar-phonestart.png"
 $mStart       = Measure-Bar "$env:RUNNER_TEMP/pc-bar-phonestart.png"
 $vidAutoPx    = Measure-Video "$env:RUNNER_TEMP/pc-bar-autohide.png"
@@ -930,10 +933,10 @@ $mAuto        = Measure-Bar "$env:RUNNER_TEMP/pc-bar-autohide.png"
 $mPaused      = Measure-Bar "$env:RUNNER_TEMP/pc-bar-paused.png"
 $vidParkedPx  = Measure-Video "$env:RUNNER_TEMP/pc-bar-parked.png"
 $mParked      = Measure-Bar "$env:RUNNER_TEMP/pc-bar-parked.png"
-$barOnStart  = ($mStart[0]  -ge 2 -and $mStart[1]  -ge 40)
-$barOnAuto   = ($mAuto[0]   -ge 2 -and $mAuto[1]   -ge 40)
-$barOnPaused = ($mPaused[0] -ge 2 -and $mPaused[1] -ge 40)
-$barOnParked = ($mParked[0] -ge 2 -and $mParked[1] -ge 40)
+$barOnStart  = ($mStart[0]  -ge 30 -and $mStart[1]  -ge 30)
+$barOnAuto   = ($mAuto[0]   -ge 30 -and $mAuto[1]   -ge 30)
+$barOnPaused = ($mPaused[0] -ge 30 -and $mPaused[1] -ge 30)
+$barOnParked = ($mParked[0] -ge 30 -and $mParked[1] -ge 30)
 $vidOkAuto   = ($vidAutoPx   -ge 3000)
 $vidOkParked = ($vidParkedPx -ge 3000)
 
@@ -1129,11 +1132,11 @@ functional_seek: $(if ($fnSeek -gt 10) { "PROVEN (time-label diff=$fnSeek)" } el
 functional_fullscreen_click: $(if ($fnFs -eq 1) { 'PROVEN (DWM bounds = virtual screen)' } else { 'NOT PROVEN' })
 volume_audio_apply: UNVERIFIED (headless runner has no audio device; UI drag path only)
 controls_over_video_fullscreen: $(if ($vidFs -gt 500 -and $barFs -gt 60) { 'PROVEN' } else { 'NOT PROVEN - inspect images' })
-bar_phonestart: video=$vidStartPx golden=$($mStart[0]) seekRun=$($mStart[1])% bar=$barOnStart
-bar_autohide: video=$vidAutoPx golden=$($mAuto[0]) seekRun=$($mAuto[1])% bar=$barOnAuto
-bar_paused: golden=$($mPaused[0]) seekRun=$($mPaused[1])% bar=$barOnPaused
-bar_parked_cursor_over_video: video=$vidParkedPx golden=$($mParked[0]) seekRun=$($mParked[1])% bar=$barOnParked
-phone_start_bar: $(if ($barOnStart -and $vidOkAuto -and -not $barOnAuto -and $barOnPaused) { 'PROVEN (bar signature present on phone-start over real video, gone after the idle timer while video kept playing, back while paused; judged on golden ElapsedText + seek-track signature, cursor parked outside the 100,100 800x500 window)' } else { 'NOT PROVEN - inspect pc-bar-*.png' })
+bar_phonestart: video=$vidStartPx orange=$($mStart[0]) trackRun=$($mStart[1])% bar=$barOnStart
+bar_autohide: video=$vidAutoPx orange=$($mAuto[0]) trackRun=$($mAuto[1])% bar=$barOnAuto
+bar_paused: orange=$($mPaused[0]) trackRun=$($mPaused[1])% bar=$barOnPaused
+bar_parked_cursor_over_video: video=$vidParkedPx orange=$($mParked[0]) trackRun=$($mParked[1])% bar=$barOnParked
+phone_start_bar: $(if ($barOnStart -and $vidOkAuto -and -not $barOnAuto -and $barOnPaused) { 'PROVEN (bar signature present on phone-start over real video, gone after the idle timer while video kept playing, back while paused; judged on the orange Play-disc/seek-fill + seek-track signature, cursor parked outside the 100,100 800x500 window)' } else { 'NOT PROVEN - inspect pc-bar-*.png' })
 parked_cursor_autohide: $(if ($vidOkParked -and -not $barOnParked) { 'PROVEN (cursor moved onto the playing video, then left still: bar hid on the idle timer - only real movement reveals it)' } else { 'NOT PROVEN - inspect pc-bar-parked.png' })
 verdict: $(if ($incomplete) { 'CAPTURE INCOMPLETE - one or more windows never produced pixels; this step fails' } else { 'real desktop captured, app fitted to screen' })
 "@ | Set-Content $note
@@ -1141,9 +1144,9 @@ verdict: $(if ($incomplete) { 'CAPTURE INCOMPLETE - one or more windows never pr
 # C-1 legs are GATES, not notes: a failed autohide/paused/parked leg fails the step
 # (round-7 review C: NOT-PROVEN silently passed before).
 $barGateFailed = $false
-if (-not ($vidOkAuto -and -not $barOnAuto)) { Write-Host "::error::autohide leg failed (video=$vidAutoPx golden=$($mAuto[0]) seekRun=$($mAuto[1])%) - the bar must hide on the idle timer while video keeps playing"; $barGateFailed = $true }
-if (-not $barOnPaused) { Write-Host "::error::paused leg failed (golden=$($mPaused[0]) seekRun=$($mPaused[1])%) - a paused movie must keep the bar"; $barGateFailed = $true }
-if (-not ($vidOkParked -and -not $barOnParked)) { Write-Host "::error::parked-cursor leg failed (video=$vidParkedPx golden=$($mParked[0]) seekRun=$($mParked[1])%) - a still cursor over the video must not pin the bar"; $barGateFailed = $true }
+if (-not ($vidOkAuto -and -not $barOnAuto)) { Write-Host "::error::autohide leg failed (video=$vidAutoPx orange=$($mAuto[0]) trackRun=$($mAuto[1])%) - the bar must hide on the idle timer while video keeps playing"; $barGateFailed = $true }
+if (-not $barOnPaused) { Write-Host "::error::paused leg failed (orange=$($mPaused[0]) trackRun=$($mPaused[1])%) - a paused movie must keep the bar"; $barGateFailed = $true }
+if (-not ($vidOkParked -and -not $barOnParked)) { Write-Host "::error::parked-cursor leg failed (video=$vidParkedPx orange=$($mParked[0]) trackRun=$($mParked[1])%) - a still cursor over the video must not pin the bar"; $barGateFailed = $true }
 if (-not $pauseGateOk) { Write-Host "::error::functional pause proof failed: $fnPauseVerdict"; $barGateFailed = $true }
 if ($stResume -ne 'Playing') { Write-Host "::error::the second click did not resume playback (status $stResume)"; $barGateFailed = $true }
 if ($fgVerdict -ne 'PROVEN') { Write-Host "::error::Player forget state proof failed ($fgDetail)"; $barGateFailed = $true }
