@@ -79,16 +79,16 @@ class AutoSetupCheckTest {
             else 401 to "{}"
         }.start()
 
-    private fun helperServer(configured: Boolean, pending: Boolean, adoptPassword: String? = null, adoptCalls: AtomicInteger? = null): FakeServer =
+    private fun helperServer(configured: Boolean, pending: Boolean, adoptPassword: String? = null, adoptCalls: AtomicInteger? = null, vlcAuth: String? = null, adoptError: Int = 410): FakeServer =
         FakeServer(tls = true) { _, path, _, body ->
             when {
-                path == "/vlc/setup-status" -> 200 to """{"configured":$configured,"pending":$pending}"""
+                path == "/vlc/setup-status" -> 200 to ("{\"configured\":$configured,\"pending\":$pending" + (if (vlcAuth != null) ",\"vlcAuth\":\"$vlcAuth\"" else "") + "}")
                 path == "/vlc/adopt" && adoptPassword != null && !body.contains("\"ack\":true") -> {
                     adoptCalls?.incrementAndGet()
                     200 to """{"password":"$adoptPassword"}"""
                 }
                 path == "/vlc/adopt" && adoptPassword != null -> 200 to """{"ok":true}"""
-                path == "/vlc/adopt" -> 410 to """{"error":"adopt spent"}"""
+                path == "/vlc/adopt" -> adoptError to """{"error":"adopt refused"}"""
                 else -> 404 to "{}"
             }
         }.start()
@@ -148,15 +148,141 @@ class AutoSetupCheckTest {
     }
 
     @Test
-    fun refusedWithSpentGrantIsRefused() {
+    fun refusedWithSpentGrantIsIncomplete() {
+        // VLC refuses the phone's copy, and the one-shot adopt grant is spent (410): the
+        // heal can NEVER fix it, so this is "setup didn't finish" (INCOMPLETE) - never a
+        // "try again" that would loop forever against a dead grant.
         val store = freshStore()
         val helper = helperServer(configured = true, pending = false) // adopt -> 410
         val vlc = vlcServer("other") // every password the phone has is refused
         try {
             store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = vlc.port
             ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "stale")
-            assertEquals(AutoSetupCheck.Outcome.REFUSED, AutoSetupCheck.run(store))
+            assertEquals(AutoSetupCheck.Outcome.INCOMPLETE, AutoSetupCheck.run(store))
             assertEquals("stale", store.vlcPassword) // a refusal never overwrites the stored copy
+        } finally { helper.stop(); vlc.stop() }
+    }
+
+    @Test
+    fun refusedWithTransientAdoptErrorIsSetupUnknown() {
+        // Same refusal, but the adopt fetch fails transiently (503): nothing about VLC is
+        // proven - SETUP_UNKNOWN, a retry, never a refusal claim.
+        val store = freshStore()
+        val helper = helperServer(configured = true, pending = false, adoptError = 503)
+        val vlc = vlcServer("other")
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = vlc.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "stale")
+            assertEquals(AutoSetupCheck.Outcome.SETUP_UNKNOWN, AutoSetupCheck.run(store))
+        } finally { helper.stop(); vlc.stop() }
+    }
+
+    @Test
+    fun helper503IsSetupUnknownNeverDoneNeverRePair() {
+        // The helper's setup-status 503 means "could not verify right now" - a distinct
+        // retry outcome, never a green Done and never a re-pair refusal.
+        val store = freshStore()
+        val helper = FakeServer(tls = true) { _, path, _, _ ->
+            if (path == "/vlc/setup-status") 503 to """{"ok":false}""" else 404 to "{}"
+        }.start()
+        val vlc = vlcServer("pw-1")
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = vlc.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "pw-1")
+            assertEquals(AutoSetupCheck.Outcome.SETUP_UNKNOWN, AutoSetupCheck.run(store))
+        } finally { helper.stop(); vlc.stop() }
+    }
+
+    @Test
+    fun missingSetupStatusRouteIsUnsupportedNotARetryLoop() {
+        // A helper too old for /vlc/setup-status: UNSUPPORTED (the update card), not a retry.
+        val store = freshStore()
+        val helper = FakeServer(tls = true) { _, _, _, _ -> 404 to "{}" }.start()
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "pw-1")
+            assertEquals(AutoSetupCheck.Outcome.UNSUPPORTED, AutoSetupCheck.run(store))
+        } finally { helper.stop() }
+    }
+
+    @Test
+    fun blankCopyWithVerifiedProbeIsIncomplete() {
+        // The verified probe (vlcAuth present) must not skip the phone-side copy check:
+        // a blank stored copy with no adopt grant left is INCOMPLETE - never an OK green
+        // on the PC's say-so alone.
+        val store = freshStore()
+        val helper = helperServer(configured = true, pending = false, vlcAuth = "ok")
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            assertEquals(AutoSetupCheck.Outcome.INCOMPLETE, AutoSetupCheck.run(store))
+        } finally { helper.stop() }
+    }
+
+    @Test
+    fun blankCopyWithVerifiedProbeHealsThenOk() {
+        // The same blank copy heals through the adopt grant first; only then does the
+        // verified probe's "ok" green the check.
+        val store = freshStore()
+        val helper = helperServer(configured = true, pending = false, adoptPassword = "pw-healed", vlcAuth = "ok")
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            assertEquals(AutoSetupCheck.Outcome.OK, AutoSetupCheck.run(store))
+            assertEquals("pw-healed", store.vlcPassword)
+        } finally { helper.stop() }
+    }
+
+    @Test
+    fun pendingWithBlankCopyAndSpentGrantIsIncomplete() {
+        // The deferred green must not skip the phone-side copy check either.
+        val store = freshStore()
+        val helper = helperServer(configured = true, pending = true)
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            assertEquals(AutoSetupCheck.Outcome.INCOMPLETE, AutoSetupCheck.run(store))
+        } finally { helper.stop() }
+    }
+
+    @Test
+    fun pendingWithBlankCopyHealsThenDeferred() {
+        // Blank copy heals first; only then does the pending write defer the green.
+        val store = freshStore()
+        val helper = helperServer(configured = true, pending = true, adoptPassword = "pw-def")
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "")
+            assertEquals(AutoSetupCheck.Outcome.OK_DEFERRED, AutoSetupCheck.run(store))
+            assertEquals("pw-def", store.vlcPassword)
+        } finally { helper.stop() }
+    }
+
+    @Test
+    fun verifiedStaleProbeIsRefused() {
+        // vlcAuth "stale": the helper probed the running VLC with the vlcrc's own password
+        // and VLC rejected it - the VERIFIED refusal, the only probe-only path that may say so.
+        val store = freshStore()
+        val helper = helperServer(configured = true, pending = false, vlcAuth = "stale")
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = helper.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "pw-1")
+            assertEquals(AutoSetupCheck.Outcome.REFUSED, AutoSetupCheck.run(store))
+        } finally { helper.stop() }
+    }
+
+    @Test
+    fun postHealRecheckRefusalIsRefused() {
+        // The heal succeeds and the re-check is refused again: VLC has now answered no to
+        // the PC's freshly served copy - a verified refusal, REFUSED stands.
+        val store = freshStore()
+        val helper = helperServer(configured = true, pending = false, adoptPassword = "pw-2")
+        val vlc = vlcServer("other") // refuses every password it is offered
+        try {
+            store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = vlc.port
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port, "stale")
+            assertEquals(AutoSetupCheck.Outcome.REFUSED, AutoSetupCheck.run(store))
+            assertEquals("pw-2", store.vlcPassword) // the heal's adopted copy is stored
         } finally { helper.stop(); vlc.stop() }
     }
 
