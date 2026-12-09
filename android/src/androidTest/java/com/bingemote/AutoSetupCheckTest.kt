@@ -35,7 +35,7 @@ class AutoSetupCheckTest {
     private class FakeServer(
         private val handler: (String, String, String?, String) -> Pair<Int, String>,
         tls: SSLContext? = null,
-        /** When set, a request without exactly this X-BingeMote-Token header gets 401 before the
+        /** When set, a request without exactly this X-Zephyr-VLC-Remote-Token header gets 401 before the
          *  handler runs: the fake helper proves the token check, not just the TLS key. */
         private val requiredToken: String? = null,
     ) {
@@ -57,7 +57,7 @@ class AutoSetupCheckTest {
                             val line = r.readLine() ?: break
                             if (line.isEmpty()) break
                             if (line.startsWith("Authorization:", ignoreCase = true)) auth = line.substringAfter(':').trim()
-                            if (line.startsWith("X-BingeMote-Token:", ignoreCase = true)) token = line.substringAfter(':').trim()
+                            if (line.startsWith("X-Zephyr-VLC-Remote-Token:", ignoreCase = true)) token = line.substringAfter(':').trim()
                             if (line.startsWith("Content-Length:", ignoreCase = true)) length = line.substringAfter(':').trim().toInt()
                         }
                         val chars = CharArray(length)
