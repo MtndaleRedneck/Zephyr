@@ -130,9 +130,19 @@ class MediaControlsService : Service() {
                 else null
                 if (helper != null) {
                     val (win, winMuted) = helper
+                    // A re-pair mid-sequence drops the rest instead of redirecting it onto
+                    // the new pairing: the get above belongs to the OLD pairing's PC.
+                    fun stillCurrent(): Boolean {
+                        val cur = store.helperVlcSnapshot().endpoint
+                        return cur.host == ep.host && cur.port == ep.port && cur.token == ep.token
+                    }
+                    if (!stillCurrent()) { Diag.cmdsPairingDropped.incrementAndGet(); return@launch }
                     val next = (win + if (delta > 0) 5 else -5).coerceIn(0, 100)
                     HelperClient.volumeSet(ep.host, ep.port, ep.token, next)
-                    if (winMuted) HelperClient.volumeMute(ep.host, ep.port, ep.token, false)
+                    if (winMuted) {
+                        if (!stillCurrent()) { Diag.cmdsPairingDropped.incrementAndGet(); return@launch }
+                        HelperClient.volumeMute(ep.host, ep.port, ep.token, false)
+                    }
                 } else {
                     val st = Vlc.status(ep.host, vs.vlcPort, vs.vlcPassword)   // fresh, bound to this operation's snapshot (the cached lastStatus is not keyed to a PC)
                     val next = (st.volumeRaw + delta).coerceIn(0, Vlc.VOLUME_100)
