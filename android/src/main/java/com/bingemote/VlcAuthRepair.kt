@@ -49,11 +49,19 @@ object VlcAuthRepair {
             if (cur != null && cur.token == token) { setReq(slot); true } else false
         }
 
+    /** Why the last heal produced no password. GRANT_SPENT means the helper answered 410 on
+     *  the adopt fetch - the one-shot grant is gone and no retry will ever clear it, so
+     *  surfaces must say "setup didn't finish", never "try again in a moment".
+     *  UNAVAILABLE covers everything transient: no answer, busy window, store moved mid-heal. */
+    enum class FailReason { GRANT_SPENT, UNAVAILABLE }
+    @Volatile internal var lastFailReason: FailReason? = null
+
     @Synchronized
     fun tryHealOnce(store: Store, expectedToken: String): Boolean {
-        if (healing) return false
-        if (store.host.isBlank() || store.helperToken.isBlank()) return false
+        if (healing) { lastFailReason = FailReason.UNAVAILABLE; return false }
+        if (store.host.isBlank() || store.helperToken.isBlank()) { lastFailReason = FailReason.UNAVAILABLE; return false }
         healing = true
+        lastFailReason = null
         try {
             // Persist the request id before sending: a crash or a lost response replays the
             // same id (the helper re-serves it) instead of burning the one-shot grant.
@@ -62,28 +70,32 @@ object VlcAuthRepair {
             val ep = store.helperEndpoint()
             // The caller's logical operation began against one PC: a pairing that changed since then is not ours to heal. The mint below is
             // guarded under the write lock against this same token, so the check and the first effect cannot be split by a re-pair.
-            if (ep.token != expectedToken) return false
+            if (ep.token != expectedToken) { lastFailReason = FailReason.UNAVAILABLE; return false }
             // The persisted id is bound to the PC's token: an id left from another pairing is never replayed to this one.
             val bound = requestSlot(ep.token, store.vlcAdoptRequestId)
             val reqId = bound.second
             if (bound.first) {
                 // Mint only while the stored pairing is still the PC we captured, under the pairing write lock: a heal that raced a re-pair
                 // never leaves an id for the old PC in the new pairing's slot. (A stale tagged id would be ignored anyway; see requestSlot.)
-                if (!mintSlot(store.securePairStore, ep.token, tag(ep.token, reqId)) { store.vlcAdoptRequestId = it }) return false
+                if (!mintSlot(store.securePairStore, ep.token, tag(ep.token, reqId)) { store.vlcAdoptRequestId = it }) { lastFailReason = FailReason.UNAVAILABLE; return false }
             }
             val slot = tag(ep.token, reqId)
             val pw = HelperClient.adoptVlcPassword(ep.host, ep.port, ep.token, reqId)
-                ?: return false
+                ?: run {
+                    lastFailReason = if (HelperClient.lastAdoptNoPasswordStatus == 410) FailReason.GRANT_SPENT else FailReason.UNAVAILABLE
+                    return false
+                }
             // note: adopted password is applied in memory by storeAdopted; it is acknowledged to the PC only after commitPairing() reports true
-            if (!storeAdopted(store.securePairStore, ep.token, pw, slot, { store.vlcAdoptRequestId }, { store.vlcAdoptRequestId = it })) return false
+            if (!storeAdopted(store.securePairStore, ep.token, pw, slot, { store.vlcAdoptRequestId }, { store.vlcAdoptRequestId = it })) { lastFailReason = FailReason.UNAVAILABLE; return false }
             // Never ack (and spend the PC's one-shot grant) for a password the phone could not report as written. The request slot stays, so a
             // retry inside the helper's retry window replays the same id. commitPairing()==true is the store's own report, not a power-loss guarantee.
-            if (!store.commitPairing()) return false
+            if (!store.commitPairing()) { lastFailReason = FailReason.UNAVAILABLE; return false }
             if (HelperClient.ackVlcAdoption(ep.host, ep.port, ep.token, reqId)) {
                 clearOwnRequest(store.securePairStore, ep.token, slot, { store.vlcAdoptRequestId }, { store.vlcAdoptRequestId = it })
             }
             return true
         } catch (e: Exception) {
+            lastFailReason = FailReason.UNAVAILABLE
             return false
         } finally {
             healing = false

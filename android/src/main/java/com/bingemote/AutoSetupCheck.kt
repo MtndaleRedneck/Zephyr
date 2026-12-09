@@ -61,7 +61,12 @@ object AutoSetupCheck {
         } catch (e: Vlc.BadAuth) {
             // The one allowed heal: fetch the PC's current copy once (never push ours at a
             // refusal), then re-check once.
-            if (!VlcAuthRepair.tryHealOnce(store, firstSnap.endpoint.token)) return Outcome.REFUSED
+            // A failed heal proves nothing about VLC - the grant may be spent or the PC
+            // mid-write - so this unverified path is never a refusal claim. A SPENT adopt
+            // grant (helper answered 410) can never clear by retrying: INCOMPLETE, not a
+            // "try again" that would loop forever.
+            if (!VlcAuthRepair.tryHealOnce(store, firstSnap.endpoint.token))
+                return if (VlcAuthRepair.lastFailReason == VlcAuthRepair.FailReason.GRANT_SPENT) Outcome.INCOMPLETE else Outcome.SETUP_UNKNOWN
             try {
                 val again = store.helperVlcSnapshot()   // the healed password for the SAME PC
                 if (again.endpoint.token != firstSnap.endpoint.token) return Outcome.REFUSED
