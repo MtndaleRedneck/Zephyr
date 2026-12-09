@@ -15,6 +15,8 @@ object AutoSetupCheck {
         INCOMPLETE,      // the PC attests setup never finished (nothing configured, nothing owed) or the phone's half is missing and cannot be healed: retry setup, never a "VLC refused" claim
         BROKEN_PAIRING,  // the PC rejected the pairing token itself: re-pair
         PC_UNREACHABLE,  // the PC itself did not answer: retry
+        SETUP_UNKNOWN,   // the PC answered but could not verify VLC settings right now: retry, never re-pair
+        UNSUPPORTED,     // the PC is too old to attest VLC setup (no /vlc/setup-status route): the update card, never a retry loop
     }
 
     fun run(store: Store): Outcome {
@@ -24,9 +26,18 @@ object AutoSetupCheck {
             HelperClient.vlcSetupStatus(firstSnap.endpoint.host, firstSnap.endpoint.port, firstSnap.endpoint.token)
         } catch (e: HelperClient.BadToken) {
             return Outcome.BROKEN_PAIRING // the pairing itself is broken: re-pair
+        } catch (e: HelperClient.PcSetupUnknown) {
+            return Outcome.SETUP_UNKNOWN
+        } catch (e: HelperClient.MissingRoute) {
+            return Outcome.UNSUPPORTED // old helper: no setup-status route - the update card, not a retry loop
         } catch (e: Exception) {
             return Outcome.PC_UNREACHABLE
         }
+        // The phone's own half must be whole before ANY green (deferred, probe or relay):
+        // a blank stored copy leaves the pairing half-finished, and neither the helper's
+        // probe nor the relay ever reports what THIS phone holds, so nothing else ever
+        // backfills it. Adopt the PC's current copy once, whatever the attestation says.
+        if (store.vlcPassword.isBlank() && !VlcAuthRepair.tryHealOnce(store, firstSnap.endpoint.token)) return Outcome.INCOMPLETE
         // A write waits for VLC to close. Don't probe VLC: the running copy still has its
         // old settings, so a refusal there is expected and means nothing yet.
         if (attest.pending) return Outcome.OK_DEFERRED
