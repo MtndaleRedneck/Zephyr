@@ -27,6 +27,12 @@ internal interface PairingPublicationSource {
  */
 internal object PairingPublication {
     @Volatile private var published: Store.HelperVlcSnapshot? = null
+    /** The pairing mutation generation: bumped by EVERY publish (every outermost writer-section exit, whatever the
+     *  save's outcome) and by every poison invalidate. A plain volatile read: storage-free and lock-free, safe on Main.
+     *  A tap captures it and the IO action re-checks after its locked snapshot: a change means the snapshot may belong
+     *  to a different pairing than the tap, so the action drops instead of retargeting. Same role as BingeMote's
+     *  pairingMutationGeneration, on this app's publication idiom. */
+    @Volatile internal var version = 0L; private set
     private var depth = 0
     /** Guards published and epoch only. Held for a compare-and-set, never across a load, so nothing waits on storage under it. */
     private val pubLock = Any()
@@ -35,9 +41,9 @@ internal object PairingPublication {
     fun peek(): Store.HelperVlcSnapshot? = published
 
     /** Called by the secret box on its first failed read, on any thread. No storage work, no write lock. */
-    fun invalidate() { synchronized(pubLock) { epoch++; published = null } }
+    fun invalidate() { synchronized(pubLock) { epoch++; published = null; version++ } }
 
-    private fun setPublished(t: Store.HelperVlcSnapshot?) { synchronized(pubLock) { published = t } }
+    private fun setPublished(t: Store.HelperVlcSnapshot?) { synchronized(pubLock) { published = t; version++ } }
 
     private fun loadNormalized(src: PairingPublicationSource): Store.HelperVlcSnapshot {
         val first = src.loadTuple()
@@ -74,5 +80,5 @@ internal object PairingPublication {
     fun readAndPublish(src: PairingPublicationSource): Store.HelperVlcSnapshot = loadAndPublish(src, depth == 0)
 
     /** Test only: forget everything, under the same owner lock the writers use. */
-    internal fun resetForTests() { SecurePairSave.underWriteLock { synchronized(pubLock) { published = null; depth = 0; epoch = 0 } } }
+    internal fun resetForTests() { SecurePairSave.underWriteLock { synchronized(pubLock) { published = null; depth = 0; epoch = 0; version = 0L } } }
 }
