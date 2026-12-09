@@ -12,8 +12,8 @@
  <SolidColorBrush x:Key="RaisedTopBrush" Color="#383842"/><SolidColorBrush x:Key="ScrollThumbBrush" Color="#55555E"/>
  <SolidColorBrush x:Key="OkGreenBrush" Color="#4CAF50"/><SolidColorBrush x:Key="AmberBrush" Color="#FFBE3C"/>
  <SolidColorBrush x:Key="ErrorRedBrush" Color="#E5484D"/><SolidColorBrush x:Key="ErrorTextBrush" Color="#FF8A8E"/>
- <!-- Quiet focus: a soft light ring, never the accent. -->
- <SolidColorBrush x:Key="FocusRingBrush" Color="#73F5F5F7"/>
+ <!-- Keyboard focus: the design-language 2px #F5F5F7 outline ring, never the accent. -->
+ <SolidColorBrush x:Key="FocusRingBrush" Color="#F5F5F7"/>
  <Style TargetType="Window"><Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/><Setter Property="Foreground" Value="{StaticResource TextBrush}"/></Style>
 
  <SolidColorBrush x:Key="AppBgBrush" Color="#1B1B1E"/><SolidColorBrush x:Key="PanelBrush" Color="#232328"/><SolidColorBrush x:Key="PanelLineBrush" Color="#3A3A43"/>
@@ -36,8 +36,8 @@
  <DropShadowEffect x:Key="CardShadow" BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.35" Color="Black" xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options" po:Freeze="True"/>
  <DropShadowEffect x:Key="ButtonShadow" BlurRadius="16" ShadowDepth="6" Direction="270" Opacity="0.4" Color="Black" xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options" po:Freeze="True"/>
  <DropShadowEffect x:Key="ButtonShadowPressed" BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.35" Color="Black" xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options" po:Freeze="True"/>
- <!-- One shared keyboard focus ring for every control: a quiet light outline, drawn inside the control. -->
- <Style x:Key="FocusRing"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Margin="1" RadiusX="8" RadiusY="8" Stroke="{StaticResource FocusRingBrush}" StrokeThickness="1.5" SnapsToDevicePixels="True" IsHitTestVisible="False"/></ControlTemplate></Setter.Value></Setter></Style>
+ <!-- One shared keyboard focus ring for every control: 2px, drawn inside the control. -->
+ <Style x:Key="FocusRing"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Margin="1" RadiusX="8" RadiusY="8" Stroke="{StaticResource FocusRingBrush}" StrokeThickness="2" SnapsToDevicePixels="True" IsHitTestVisible="False"/></ControlTemplate></Setter.Value></Setter></Style>
  <!-- Buttons: flat, rounded, no bevel, no system chrome. Transparent when asked (icon buttons set Background=Transparent). -->
  <Style TargetType="Button">
   <Setter Property="Foreground" Value="{StaticResource TextBrush}"/><Setter Property="Background" Value="{StaticResource Card2Brush}"/>
