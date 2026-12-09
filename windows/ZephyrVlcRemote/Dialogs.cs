@@ -69,12 +69,12 @@ internal static class DialogLook
     }
 
     /// <summary>The dialogs' button: card fill, 1px muted edge, as before; now drawn smooth.</summary>
-    internal static HelperWindow.ReadableButton Button(string text, Font font, int minWidth, int height, Color card, Color fg, Color edge)
+    internal static HelperWindow.ReadableButton Button(string text, Font font, int minWidth, int height, Color card, Color fg, Color edge, float s = 1f)
     {
         var b = new HelperWindow.ReadableButton
         {
             Text = text, Font = font, Height = height,
-            Width = Math.Max(minWidth, TextRenderer.MeasureText(text, font).Width + 28),
+            Width = Math.Max(minWidth, TextRenderer.MeasureText(text, font).Width + Px(28, s)),
             BackColor = card, ForeColor = fg,
         };
         b.FlatAppearance.BorderSize = 1;
@@ -119,7 +119,7 @@ internal static class PopupLook
 {
     internal const int ClientWidth = 360;
 
-    internal static DarkDialog Build(string text, out HelperWindow.ReadableButton[] buttons, string[] labels, int[] minWidths)
+    internal static DarkDialog Build(string text, out HelperWindow.ReadableButton[] buttons, string[] labels, int[] minWidths, bool ownerless = false)
     {
         var dark = HelperWindow.IsDarkMode();
         var bg = dark ? HelperWindow.DarkBg : HelperWindow.LightBg;
@@ -132,7 +132,8 @@ internal static class PopupLook
             Text = "Zephyr VLC Remote",
             FormBorderStyle = FormBorderStyle.FixedSingle,
             MaximizeBox = false, MinimizeBox = false,
-            StartPosition = FormStartPosition.CenterParent,
+            StartPosition = ownerless ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent,
+            TopMost = ownerless, // no window of ours to sit on: still come to the front (an older copy may be behind other windows)
             BackColor = bg, ForeColor = fg,
         };
         var s = dlg.DeviceDpi / 96f;
@@ -141,6 +142,7 @@ internal static class PopupLook
         var pad = DialogLook.Px(16, s);        // inner padding of a card
         var cardW = clientW - 2 * m;
         var label = DialogLook.Text(text, new Font("Segoe UI", 9.5f), fg, pad, pad, cardW - 2 * pad);
+        label.AccessibleName = text;
         label.BackColor = card;
         var panel = new HelperWindow.RoundedPanel
         {
@@ -152,7 +154,7 @@ internal static class PopupLook
         buttons = new HelperWindow.ReadableButton[labels.Length];
         for (var i = 0; i < labels.Length; i++)
         {
-            var b = DialogLook.Button(labels[i], btnFont, DialogLook.Px(minWidths[i], s), DialogLook.Px(32, s), card, fg, border);
+            var b = DialogLook.Button(labels[i], btnFont, DialogLook.Px(minWidths[i], s), DialogLook.Px(32, s), card, fg, border, s);
             b.Radius = DialogLook.Px(4, s);
             b.UseMnemonic = false;
             buttons[i] = b;
@@ -172,7 +174,7 @@ internal static class ConfirmDialog
     public static bool Ask(IWin32Window owner, string text, string confirmLabel, bool defaultYes = false)
     {
         var answer = false;
-        using var dlg = PopupLook.Build(text, out var btns, new[] { confirmLabel, "Cancel" }, new[] { 110, 90 });
+        using var dlg = PopupLook.Build(text, out var btns, new[] { confirmLabel, "Cancel" }, new[] { 110, 90 }, ownerless: owner == null);
         var yes = btns[0];
         var no = btns[1];
         // A setup prompt (default Yes) uses the window's orange primary button; a removal
@@ -201,7 +203,7 @@ internal static class NoteDialog
 {
     public static void Show(IWin32Window owner, string text)
     {
-        using var dlg = PopupLook.Build(text, out var btns, new[] { "OK" }, new[] { 90 });
+        using var dlg = PopupLook.Build(text, out var btns, new[] { "OK" }, new[] { 90 }, ownerless: owner == null);
         var ok = btns[0];
         HelperWindow.StylePrimary(ok);
         ok.DialogResult = DialogResult.OK;
