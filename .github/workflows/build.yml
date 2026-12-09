@@ -1,5 +1,5 @@
 name: Build
-# (temp-branch trigger commits: comments only)
+# (temp-branch trigger commits: comment-only)
 
 on:
   push:
