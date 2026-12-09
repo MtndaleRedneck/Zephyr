@@ -392,7 +392,8 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                                 // The PC's setting wins: pull its folder instead of
                                 // pushing the phone's stale copy over it.
                                 if (!gate.isCurrent(g)) return@withContext null // superseded: no Store write (narrow check-then-act)
-                                remote.store.moviesPath = onPc
+                                // Lands only while the pairing is still the one the read targeted.
+                                if (!remote.store.setMoviesPathIfSnapshot(onPc, hep)) return@withContext null
                                 "pull"
                             } else null
                         } catch (e2: Exception) { null }
@@ -659,16 +660,20 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             // Without this, a folder changed on the PC during the outage kept the
             // phone's stale copy (and could push it back over the PC's choice).
             val g0 = gate.current()
-            val fromPc = withContext(Dispatchers.IO) {
-                if (remote.store.helperToken.isBlank()) null
-                else remote.store.withHelper { h, p, t -> HelperClient.getMoviesFolder(h, p, t) }
+            val fetch = withContext(Dispatchers.IO) {
+                // The snapshot captured BEFORE the fetch keys the write below: a re-pair
+                // mid-fetch means the answer belongs to the old PC, so the write skips.
+                val snap = remote.store.helperVlcSnapshot()
+                if (snap.endpoint.token.isBlank()) null
+                else HelperClient.getMoviesFolder(snap.endpoint.host, snap.endpoint.port, snap.endpoint.token)?.let { it to snap.endpoint }
             }
             // Superseded by a newer load, or the user is on the phone list now: do not write the PC folder or reload over it.
             if (!gate.isCurrent(g0) || origin == Origin.PHONE) return@LaunchedEffect
-            if (!fromPc.isNullOrBlank() && !fromPc.trim().equals(remote.store.moviesPath.trim(), ignoreCase = true)) {
+            if (fetch != null && fetch.first.isNotBlank() && !fetch.first.trim().equals(remote.store.moviesPath.trim(), ignoreCase = true)) {
                 // New root: the old relative path and saved scroll spots no longer
                 // exist, so viewport preservation only applies within the same folder.
-                remote.store.moviesPath = fromPc
+                // The write lands only while the pairing is still the fetch's pairing.
+                if (!remote.store.setMoviesPathIfSnapshot(fetch.first, fetch.second)) return@LaunchedEffect
                 scrollStack.clear()
                 load(rootArgForMode(viaHelper, remote.store.moviesPath.trim()))
             } else {
@@ -683,12 +688,15 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         if (demoPhone && BuildConfig.DEBUG) { gate.bump(); loadPhone(); return@LaunchedEffect }
         if (!remote.pcReachable) { gate.bump(); loading = false; return@LaunchedEffect }
         val g0 = gate.current()
-        val fromPc = withContext(Dispatchers.IO) {
-            if (remote.store.helperToken.isBlank()) null
-            else remote.store.withHelper { h, p, t -> HelperClient.getMoviesFolder(h, p, t) }
+        val fetch = withContext(Dispatchers.IO) {
+            val snap = remote.store.helperVlcSnapshot()
+            if (snap.endpoint.token.isBlank()) null
+            else HelperClient.getMoviesFolder(snap.endpoint.host, snap.endpoint.port, snap.endpoint.token)?.let { it to snap.endpoint }
         }
         if (!gate.isCurrent(g0)) return@LaunchedEffect // a load started while the PC answered: it owns the screen now
-        if (!fromPc.isNullOrBlank()) remote.store.moviesPath = fromPc
+        // The write lands only while the pairing is still the fetch's pairing; if it was
+        // skipped, the load below uses the phone's current folder, never the old PC's value.
+        if (fetch != null && fetch.first.isNotBlank()) remote.store.setMoviesPathIfSnapshot(fetch.first, fetch.second)
         if (demoPhone && BuildConfig.DEBUG) loadPhone() else load(remote.store.moviesPath.trim().ifBlank { path })
     }
 
