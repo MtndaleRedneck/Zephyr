@@ -23,6 +23,7 @@ class Store internal constructor(
     init {
         // Secure-only transport reads the loaded record from this store; unpaired, legacy, interrupted or unreadable yields null and nothing is sent.
         HelperClient.pairingSource = { (helperPairing() as? PairedCredential.State.Secure)?.credential }
+        HelperClient.pairingNeedsRepair = { helperPairing() is PairedCredential.State.NeedsRepair }
         // 1.9 removals: the seek bar is always on top and reconnect is always on.
         // Drop the retired keys so no stale setting lingers on existing installs.
         prefs.edit().remove("seekOnTop").remove("autoReconnect").remove("cancelStyle").apply()
