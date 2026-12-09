@@ -91,6 +91,10 @@ fun SetupScreen(
             AutoSetupCheck.Outcome.INCOMPLETE -> autoState = "incomplete"
             AutoSetupCheck.Outcome.BROKEN_PAIRING -> autoState = "broken"
             AutoSetupCheck.Outcome.PC_UNREACHABLE -> autoState = "unreachable"
+            AutoSetupCheck.Outcome.SETUP_UNKNOWN -> autoState = "unknown"
+            // Old helper (no setup-status route): the same update card the pair-time old-helper
+            // path shows - reached via !autoSetup, so there is ONE rendering of that message.
+            AutoSetupCheck.Outcome.UNSUPPORTED -> { autoSetup = false; autoState = "unsupported" }
         }
     }
 
@@ -371,6 +375,14 @@ fun SetupScreen(
                                 Text("Couldn't check with your PC", color = TextC, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.height(10.dp))
                                 Text("Zephyr VLC Remote on the PC didn't answer. Make sure it's running, then try again.", color = TextC, fontSize = 14.sp, lineHeight = 20.sp)
+                                Spacer(Modifier.height(12.dp))
+                                OrangeButton("Try again", onClick = { autoState = "checking"; checkRun++ })
+                                SetupMessage(message, messageIsError)
+                            }
+                            "unknown" -> {
+                                Text("Couldn't check with your PC", color = TextC, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(10.dp))
+                                Text("Your PC couldn't verify the VLC settings just now. Try again in a moment.", color = TextC, fontSize = 14.sp, lineHeight = 20.sp)
                                 Spacer(Modifier.height(12.dp))
                                 OrangeButton("Try again", onClick = { autoState = "checking"; checkRun++ })
                                 SetupMessage(message, messageIsError)
