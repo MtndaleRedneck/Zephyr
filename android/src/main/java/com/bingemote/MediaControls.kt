@@ -271,6 +271,11 @@ class MediaControlsService : Service() {
     }
 
     companion object {
+        /** True while this service runs foreground: its card already keeps the process
+         * foreground-imported, so StreamService serves under it WITHOUT its own card. */
+        @Volatile var foregroundUp = false
+            private set
+
         /** Test seam: instrumented tests substitute a recorder; production vibrates. */
         // The AudioAttributes overload is the only vibrate path on API < 33; the
         // VibrationAttributes path above is used on 33+.
@@ -489,6 +494,7 @@ class MediaControlsService : Service() {
             startForeground(NOTIF_ID, n)
         }
         foregroundStarted = true
+        foregroundUp = true
         lastRender = key
     }
 
@@ -504,6 +510,7 @@ class MediaControlsService : Service() {
             pollVersion.incrementAndGet()
             commandEpoch.incrementAndGet()
         }
+        foregroundUp = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()
