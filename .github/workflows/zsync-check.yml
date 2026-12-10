@@ -1,0 +1,27 @@
+name: zsync (warn only)
+# Read-only. Warns when a shared file changed here and now differs from BingeMote, and posts a weekly drift summary.
+# Never fails a build, never pushes, never copies anything. Tool + log live in tools/zsync/ in this repo.
+on:
+  pull_request:
+    paths: ['android/**', 'windows/ZephyrVlcRemote/**', 'tools/zsync/**']
+  schedule:
+    - cron: '17 13 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  zsync:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { path: zp, fetch-depth: 0 }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { repository: '${{ github.repository_owner }}/BingeMote', path: bm, fetch-depth: 0 }
+      - name: Check
+        run: |
+          git -C zp diff --name-only "origin/${{ github.base_ref || 'main' }}...HEAD" > touched.txt 2>/dev/null || : > touched.txt
+          python3 zp/tools/zsync/zsync.py --bm bm --zp zp --log zp/tools/zsync/SYNC-LOG.tsv check --ci --infer --touched touched.txt || true
+      - name: Weekly summary
+        if: github.event_name != 'pull_request'
+        run: python3 zp/tools/zsync/zsync.py --bm bm --zp zp --log zp/tools/zsync/SYNC-LOG.tsv summary >> "$GITHUB_STEP_SUMMARY" || true

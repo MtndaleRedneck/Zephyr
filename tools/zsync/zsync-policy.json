@@ -1,0 +1,96 @@
+{
+ "maps": [
+  {
+   "label": "android",
+   "bm": "app/src/main/java",
+   "zp": "android/src/main/java",
+   "ext": [
+    ".kt"
+   ]
+  },
+  {
+   "label": "android-test",
+   "bm": "app/src/androidTest/java",
+   "zp": "android/src/androidTest/java",
+   "ext": [
+    ".kt"
+   ]
+  },
+  {
+   "label": "pc",
+   "bm": "helper/BingeMoteHelper",
+   "zp": "windows/ZephyrVlcRemote",
+   "ext": [
+    ".cs",
+    ".xaml"
+   ]
+  },
+  {
+   "label": "pc-test",
+   "bm": "helper/BingeMoteHelper.Tests",
+   "zp": "windows/ZephyrVlcRemote.Tests",
+   "ext": [
+    ".cs"
+   ]
+  }
+ ],
+ "namespaces": [
+  "BingeMoteHelper",
+  "ZephyrVlcRemote"
+ ],
+ "ui_regex": "theme|toggle|setting|setup|pair|yourpc|color|colour|style|dialog|button|card|palette|typography|icon|\\.xaml|window|screen",
+ "copy_order": [
+  "Theme",
+  "Ui",
+  "MoviesScreen",
+  "MouseScreen",
+  "SettingsScreen",
+  "YourPCScreen",
+  "FolderPicker",
+  "MainScreen",
+  "Feedback",
+  "AccentPrefs"
+ ],
+ "copy_last": [
+  "SetupScreen"
+ ],
+ "rules": [
+  {
+   "pattern": "Updater|UpdateCheck|BuildConfig|AppId|AndroidManifest|build\\.gradle|\\.github|release-notes|keystore|signing",
+   "class": "never",
+   "why": "app id, updater tag prefix, manifest, build, CI and signing never cross"
+  },
+  {
+   "pattern": "SetupScreen",
+   "class": "diverged",
+   "why": "BingeMote's setup flow is newer and deliberately different (one-PC flow, honest-state checks); port last, by hand"
+  },
+  {
+   "pattern": "^pc:(Program|App|Branding)\\.",
+   "class": "diverged",
+   "why": "app name and entry point differ on purpose"
+  },
+  {
+   "pattern": "^(android-test|pc-test):",
+   "class": "tests",
+   "why": "tests follow the code they cover; copy with the code"
+  },
+  {
+   "pattern": ".*",
+   "class": "shared",
+   "why": ""
+  }
+ ],
+ "only_side_rules": [
+  {
+   "pattern": "Player",
+   "class": "zephyr-only",
+   "why": "Zephyr Player is Zephyr-only"
+  },
+  {
+   "pattern": ".*",
+   "class": "one-sided",
+   "why": "exists in one app only"
+  }
+ ]
+}
