@@ -27,10 +27,15 @@ notes_ok=no; [ -s "$notes" ] && notes_ok=yes
 # different commit than the one this run checked out, built and gated.
 tag_free=no
 if [ "$tag_ok" = yes ]; then
-  if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+  tlookup=$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null; echo "rc=$?")
+  trc="${tlookup##*rc=}"
+  if [ "$trc" = "0" ] && printf '%s' "$tlookup" | grep -q 'refs/tags/'; then
     tag_free=no
-  else
+  elif [ "$trc" = "0" ] || [ "$trc" = "2" ]; then
     tag_free=yes
+  else
+    echo "REFUSED: could not verify whether tag exists on the remote (lookup failed, rc=$trc) - failing closed"
+    tag_free=no
   fi
 fi
 echo "publish guard: gate=$gate mode=$mode target=$target job=$job tag-syntax-ok=$tag_ok tag-free=$tag_free notes-file=$notes present=$notes_ok"
