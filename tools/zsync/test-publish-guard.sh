@@ -26,14 +26,20 @@ TAG_REMOTE="$R" GATE_RESULT=success MODE=release TARGET=pc TAG='vlc-remote-v1.0.
 TAG_REMOTE="$W/does-not-exist.git" GATE_RESULT=success MODE=release TARGET=pc TAG=vlc-remote-v9.9.9 bash "$GUARD" pc >/dev/null 2>&1; ok "inconclusive lookup refuses (fail closed)" $? 1
 mv release-notes-pc.md "$W/rn"; TAG_REMOTE="$R" GATE_RESULT=success MODE=release TARGET=pc TAG=vlc-remote-v9.9.9 bash "$GUARD" pc >/dev/null 2>&1; ok "missing notes refuses" $? 1; mv "$W/rn" release-notes-pc.md
 
-# reservation semantics, create-only exact-SHA (mirrors the release.yml reservation step)
+# reservation semantics, create-only exact-SHA (mirrors the post-verification reservation in the release.yml publish step)
 git tag vlc-remote-v9.9.9 "$SHA1"
 git push -q "$R" "refs/tags/vlc-remote-v9.9.9:refs/tags/vlc-remote-v9.9.9" 2>/dev/null; ok "first reservation succeeds" $? 0
 git -c user.name=t -c user.email=t@t commit -q --allow-empty -m c2
 SHA2=$(git rev-parse HEAD)
 git tag -f vlc-remote-v9.9.9 "$SHA2" >/dev/null 2>&1
 git push -q "$R" "refs/tags/vlc-remote-v9.9.9:refs/tags/vlc-remote-v9.9.9" 2>/dev/null; ok "re-reservation of same name fails (create-only)" $? 1
-TAG_REMOTE="$R" GATE_RESULT=success MODE=release TARGET=pc TAG=vlc-remote-v9.9.9 bash "$GUARD" pc >/dev/null 2>&1; ok "guard refuses already-reserved tag" $? 1
+TAG_REMOTE="$R" GATE_RESULT=success MODE=release TARGET=pc TAG=vlc-remote-v9.9.9 bash "$GUARD" pc >/dev/null 2>&1; ok "guard refuses already-reserved tag at a different commit" $? 1
+
+# same-SHA retry: a tag already AT this checkout's commit is allowed (no delete, no overwrite)
+git tag vlc-remote-v1.2.4 "$SHA2"
+git push -q "$R" "refs/tags/vlc-remote-v1.2.4:refs/tags/vlc-remote-v1.2.4" 2>/dev/null
+TAG_REMOTE="$R" GATE_RESULT=success MODE=release TARGET=pc TAG=vlc-remote-v1.2.4 bash "$GUARD" pc >/dev/null 2>&1; ok "guard allows same-SHA retry tag" $? 0
+git push -q "$R" ":refs/tags/vlc-remote-v1.2.4" 2>/dev/null
 
 # publication verification accepts only the reserved tag at the gated SHA (mirrors publish step)
 tout=$(git ls-remote --tags "$R" "refs/tags/vlc-remote-v9.9.9" 2>/dev/null); trc=$?
