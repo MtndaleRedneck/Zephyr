@@ -1,0 +1,74 @@
+name: tmp verify harness (non-publishing)
+# TEMPORARY branch-scoped native verification for the zsync release gate on
+# tmp-zp-zsync-landing. release.yml itself cannot be workflow_dispatched until it exists on
+# the default branch, so this harness runs the same checks natively on push:
+#   1. the REAL zsync shared-code gate (tools/zsync/release-check.sh against both repos),
+#      for both release targets;
+#   2. the EXACT publish-readiness bash block, extracted from release.yml at this ref and
+#      executed under its own set -euo pipefail, in verify mode with an intentionally
+#      invalid tag (must decide would_publish=no and exit 0), and in release mode where
+#      refusal is expected (invalid tag, and the missing PC notes file: both must refuse).
+# This workflow can neither publish nor sign: it has no publish or signing steps, requests
+# no secrets, holds contents:read only, and its tag inputs are deliberately invalid.
+on:
+  push:
+    branches: [tmp-zp-zsync-landing]
+permissions:
+  contents: read
+jobs:
+  zsync-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { path: zp, fetch-depth: 0 }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { repository: '${{ github.repository_owner }}/BingeMote', path: bm, fetch-depth: 0 }
+      - name: Shared-code release check (fail closed) - app target
+        run: bash zp/tools/zsync/release-check.sh --side zp --target app --zp "$GITHUB_WORKSPACE/zp" --bm "$GITHUB_WORKSPACE/bm"
+      - name: Shared-code release check (fail closed) - pc target
+        run: bash zp/tools/zsync/release-check.sh --side zp --target pc --zp "$GITHUB_WORKSPACE/zp" --bm "$GITHUB_WORKSPACE/bm"
+
+  readiness-replay:
+    needs: [zsync-gate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Extract the exact publish-readiness block from release.yml
+        run: |
+          set -euo pipefail
+          awk '
+            /^  publish-readiness:/ { injob=1 }
+            injob && /- name: Evaluate the exact publish condition/ { instep=1 }
+            instep && /run: \|/ { inrun=1; next }
+            inrun && /^          / { print substr($0, 11); next }
+            inrun && /^$/ { next }
+            inrun { exit }
+          ' .github/workflows/release.yml > /tmp/readiness.sh
+          grep -q 'publication decision' /tmp/readiness.sh
+          grep -q 'REFUSED' /tmp/readiness.sh
+          echo "extracted $(wc -l < /tmp/readiness.sh) lines from the publish-readiness step"
+      - name: 'Verify mode, invalid tag (app and pc): decides would_publish=no, exits 0'
+        env:
+          GATE_RESULT: ${{ needs.zsync-gate.result }}
+        run: |
+          set -euo pipefail
+          GATE_RESULT="$GATE_RESULT" MODE=verify TARGET=app TAG=verify-not-a-release GATED_SHA="$GITHUB_SHA" bash /tmp/readiness.sh
+          GATE_RESULT="$GATE_RESULT" MODE=verify TARGET=pc TAG=verify-not-a-release GATED_SHA="$GITHUB_SHA" bash /tmp/readiness.sh
+      - name: 'Fail-closed proof: release mode with an invalid tag refuses'
+        env:
+          GATE_RESULT: ${{ needs.zsync-gate.result }}
+        run: |
+          set -euo pipefail
+          if GATE_RESULT="$GATE_RESULT" MODE=release TARGET=app TAG=verify-not-a-release GATED_SHA="$GITHUB_SHA" bash /tmp/readiness.sh; then
+            echo "FAIL: release dispatch with an invalid tag was not refused" >&2; exit 1
+          fi
+          echo "ok: invalid tag refused in release mode"
+      - name: 'Fail-closed proof: release mode for pc refuses while release-notes-pc.md is absent at this ref'
+        env:
+          GATE_RESULT: ${{ needs.zsync-gate.result }}
+        run: |
+          set -euo pipefail
+          if GATE_RESULT="$GATE_RESULT" MODE=release TARGET=pc TAG=vlc-remote-v0.0.0 GATED_SHA="$GITHUB_SHA" bash /tmp/readiness.sh; then
+            echo "FAIL: pc release dispatch without notes was not refused" >&2; exit 1
+          fi
+          echo "ok: pc release dispatch refused while notes are missing"
