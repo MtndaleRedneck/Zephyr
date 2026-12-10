@@ -1,0 +1,93 @@
+# when	file	event	bm_ref	zp_ref	bm_sha	zp_sha	note
+# event: sync=identical now, base=inferred common ancestor, pin=accepted difference, partial=some hunks copied
+2026-12-08	android:com/bingemote/Theme.kt	base	2de6427aa9	2de6427aa9	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/Ui.kt	base	4faa03bb81	4faa03bb81	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/YourPCScreen.kt	base	726d1a3b54	726d1a3b54	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/FolderPicker.kt	base	e9052ac548	e9052ac548	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/Feedback.kt	base	052052b5c3	052052b5c3	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/AccentPrefs.kt	base	26d8ed1760	26d8ed1760	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/AppIcon.kt	base	08b9a5e6b4	08b9a5e6b4	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/AutoSetupCheck.kt	base	04db786f13	04db786f13	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/PairedCredential.kt	sync	cb1835254c	cb1835254c	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android:com/bingemote/VlcAuthRepair.kt	base	4fd5a3ff2f	4fd5a3ff2f	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	pc:DialogCapture.cs	base	16ae881b7f	16ae881b7f	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/CmdPolicy.kt	base	aa6bd53068	aa6bd53068	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/DebugRig.kt	base	a1f64ffa00	a1f64ffa00	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/Diag.kt	base	6a55c33036	6a55c33036	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/FailClosedSecrets.kt	base	e8b282759e	e8b282759e	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/KeyChangeState.kt	base	d2bc7a6885	d2bc7a6885	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/LiveWs.kt	base	add36d25ca	add36d25ca	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/LoadGate.kt	sync	5b68e7d407	5b68e7d407	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android:com/bingemote/MediaControls.kt	base	e85eac04c6	e85eac04c6	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/MouseSendDebugHooks.kt	sync	2246d339cc	2246d339cc	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android:com/bingemote/NoDelaySocketFactory.kt	sync	09ebabf385	09ebabf385	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android:com/bingemote/PinPolicy.kt	sync	5329023bcc	5329023bcc	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android:com/bingemote/SubtitleJournal.kt	base	77702ff28f	77702ff28f	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android:com/bingemote/Updater.kt	base	63574789d0	63574789d0	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	pc:AdoptGrant.cs	base	1bafb4e788	1bafb4e788	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	pc:InputSender.cs	base	f4d7b0444e	f4d7b0444e	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	pc:MoveDiag.cs	base	63be6ba906	63be6ba906	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	pc:Subtitles.cs	sync	890d517a9c	890d517a9c	4726fea	e592cd2	identical at first marking pass
+2026-12-08	pc:VlcRelay.cs	base	8d0f5d2d3d	8d0f5d2d3d	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	pc:VolumeControl.cs	base	85a124188a	85a124188a	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	pc:VolumeOsd.cs	base	3ec943a289	3ec943a289	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/AutoSetupCheckTest.kt	base	6d70a72df7	6d70a72df7	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/AutomaticOnlySetupTest.kt	base	18c1f39458	18c1f39458	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/DisconnectedPlaybackTest.kt	base	27187d66ba	27187d66ba	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/FailureDumpRule.kt	sync	3b85fb2df0	3b85fb2df0	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android-test:com/bingemote/ModernizationUiTest.kt	base	632a255fe0	632a255fe0	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/MoviesStaleLoadTest.kt	base	3ee545a94c	3ee545a94c	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/NoticeTokenResetTest.kt	sync	7438837c64	7438837c64	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android-test:com/bingemote/NotificationTapMatrixTest.kt	base	9d186e9303	9d186e9303	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/PreconditionDiag.kt	sync	e3431d798c	e3431d798c	4726fea	e592cd2	identical at first marking pass
+2026-12-08	android-test:com/bingemote/RefinementsUiTest.kt	base	eb7e023551	eb7e023551	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/SubtitleJournalTest.kt	base	004fd14e62	004fd14e62	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/UpgradeConnectionTest.kt	base	2bd881e7a7	2bd881e7a7	4726fea	e592cd2	inferred common ancestor from git history of both repos
+2026-12-08	android-test:com/bingemote/SubtitleJournalTest.kt	sync	50087bc0e4	50087bc0e4	5cb832b	bfa3f2c	copied zp->bm
+2026-12-08	android-test:com/bingemote/UpgradeConnectionTest.kt	sync	2e1a4284fc	2e1a4284fc	5cb832b	bfa3f2c	copied zp->bm
+2026-12-08	android:com/bingemote/Theme.kt	sync	bffdbbccca	bffdbbccca	07edc43	bfa3f2c	OkGreen line to ZP
+2026-12-08	android-test:com/bingemote/UpgradeConnectionTest.kt	pin	a6af4e4d6a	2e1a4284fc	1e9a81d	bfa3f2c	synced; BM keeps x-bingemote-token header and has no Source enum
+2026-12-08	android:com/bingemote/LiveWs.kt	pin	546724ea92	764cb337b8	1e9a81d	a4054aa	token header name differs by app; logic and comments in step
+2026-12-08	android:com/bingemote/Vlc.kt	pin	359d190955	c9133cfa72	1e9a81d	a4054aa	StreamTls package differs by app (stream vs remote)
+2026-12-08	android:com/bingemote/AccentPrefs.kt	sync	f1ec43b5e9	f1ec43b5e9	1e9a81d	a4054aa	comment unified
+2026-12-08	android:com/bingemote/NotificationArt.kt	sync	855d432b12	855d432b12	1e9a81d	a4054aa	comment unified
+2026-12-08	android:com/bingemote/RequestGate.kt	sync	d375150da3	d375150da3	1e9a81d	a4054aa	comment unified
+2026-12-08	pc:InputSender.cs	sync	4ddfc03917	4ddfc03917	1bcdc10	5ca8a3a	BM adopted ZP ButtonSink test seam; files identical modulo namespace
+2026-12-08	android-test:com/bingemote/NotificationTapMatrixTest.kt	pin	9d186e9303	3f7d16941f	1bcdc10	5ca8a3a	ZP adds teardown via ZephyrTestSeed (ZP-only seed infra built on saveZephyrPairing); BM has no equivalent reset path; accepted difference
+2026-12-08	android-test:com/bingemote/MoviesStaleLoadTest.kt	pin	53a9adbd0b	64c8c5826a	1bcdc10	5ca8a3a	same ZephyrTestSeed teardown dependency; accepted difference
+2026-12-08	android:com/bingemote/Icons.kt	sync	5fb79e073e	5fb79e073e	6f6502c	5ca8a3a	ZP->BM: equilateral PlayIcon param + comment cleanup; identical
+2026-12-08	android:com/bingemote/AppIcon.kt	sync	8323da63da	8323da63da	6f6502c	5ca8a3a	ZP->BM: remember(config) recompose fix + preview TextC/equilateral; identical
+2026-12-08	pc:DialogCapture.cs	pin	0aa892382d	b24a089541	6f6502c	5ca8a3a	BM keeps SetupDialog capture + Continue-default assertion (SetupDialog is BM-only; ZP setup flow diverged); confirm text aligned to production on both sides
+2026-12-08	android-test:com/bingemote/TopBarParityTest.kt	pin	ada2a240de	3031070946	6f6502c	5ca8a3a	ZP version uses ZephyrTestSeed/FreshUi (ZP-only test infra); accepted difference
+2026-12-08	pc:VlcRelay.cs	pin	0f1b8992ae	59e047405c	cdb993f	18b5ace	MaxRoutes 64 fix synced BM->ZP. 401 mapping differs by design: BM phone runs an adopt-heal on 422; ZP phone has no adopt-heal and expects 502
+2026-12-08	pc:MoveDiag.cs	sync	9b12084638	9b12084638	cdb993f	18b5ace	ZP->BM: Enabled-field retirement; identical modulo namespace
+2026-12-08	android:com/bingemote/SecureHttp.kt	sync	ba98302960	ba98302960	cdb993f	18b5ace	ZP->BM: verify()/VerifiedAddress added; identical; BM callers come with the SecurePairSave sync
+2026-12-08	android-test:com/bingemote/SeekGestureTest.kt	sync	3d98c1c393	3d98c1c393	c5b2095	1d26157	ZP->BM: FailureDumpRule + keyguard-dismiss + pkg-relative launch; identical
+2026-12-08	android-test:com/bingemote/CancelGestureTest.kt	sync	c0ea5980d4	c0ea5980d4	c5b2095	1d26157	ZP->BM after fixing a class-level val syntax error on the ZP side; identical
+2026-12-08	android-test:com/bingemote/HeaderGeometryTest.kt	sync	82f130c538	82f130c538	c5b2095	1d26157	BM->ZP: keep-until-stable settle loop (flake fix from run 48105598710); identical
+2026-12-08	android-test:com/bingemote/SubtitleSheetTest.kt	pin	0c7f366a95	0ba8a1702a	c5b2095	1d26157	ZP version selects Source.VLC (ZP-only multi-source enum) + FreshUi/Triage; accepted difference
+2026-12-08	android:com/bingemote/StreamTarget.kt	pin	41d69c7ba9	7605f83718	c5b2095	1d26157	ZP version is the multi-source superset (Source enum, com.zephyr.remote ZephyrClient); BM is VLC-only by design; accepted difference
+2026-12-08	android:com/bingemote/Feedback.kt	pin	5ec98fa302	57bb6fe93d	c5b2095	1d26157	app-specific by design: repo/form URLs, form entry IDs, Sent-from branding, and ZP-only source/paired context fields tied to the multi-source feature
+2026-12-09	android:com/bingemote/SetupScreen.kt	pin	45c2cf9df9	efeab3be9c	5092f91	f779b4a	parity 1.134/1.254 verified visually + honest-checking port green Build 48422468279; 62-line tail = ZP seeding + multi-source UI by design
+2026-12-09	android-test:com/bingemote/VlcRelayForward.kt	pin	b8894b8f54	49e4717566	5092f91	f779b4a	comment path only (helper/BingeMoteHelper vs windows/ZephyrVlcRemote)
+2026-12-09	pc:UpdateCheck.cs	pin	443b65a5fa	7fcebee910	5092f91	f779b4a	never-cross: app id, updater tag prefix, manifest, CI, signing all per-app
+2026-12-09	android-test:com/bingemote/MouseCadenceTest.kt	pin	e2128c465f	32ac19a50e	5092f91	f779b4a	rigs equivalent: both pair through real SecurePairSave.save; cadence behavior tested identical
+2026-12-09	android-test:com/bingemote/StoreMigrationTest.kt	pin	73b24e051e	057d492210	5092f91	f779b4a	ZP-only Zephyr-source migration tests (zephyrTarget/ZephyrCredential/Connected Sources); BM lacks the feature
+2026-12-09	android-test:com/bingemote/NotificationFeedbackTest.kt	pin	4c1d6620ff	3a7f610b54	5092f91	f779b4a	rigs equivalent in kind (real-save pairing both); fixture semantics differ by suite design; haptic behavior tested identical
+2026-12-09	android-test:com/bingemote/SubtitleClientTest.kt	pin	1c478352a5	2d8ebb86e1	5092f91	f779b4a	per-app helper-token header assert (X-BingeMote-Token vs X-Zephyr-VLC-Remote-Token); BM plaintext stub is a rig gap not a production difference (subtitleRequest routes through secureOpen in both)
+2026-12-09	android:com/bingemote/Store.kt	pin	80f34141c1	6a6db9ca23	5092f91	f779b4a	one lock regime per app: BM pairingLock/generation vs ZP writer-section/PairingPublication + ZP Zephyr-source family; setMoviesPathIfCurrent=setMoviesPathIfSnapshot same guarded write
+2026-12-09	android:com/bingemote/SecurePairSave.kt	pin	890e3109f8	d9f4410f52	5092f91	f779b4a	pure lock-regime split: BM pairingLock+bump vs ZP writeLock/writerSection+PairingPublication; saveInner/forgetInner/updateAddressLocked bodies shared
+2026-12-09	android:com/bingemote/HelperMove.kt	pin	bc815c2eaf	4ad8adad1a	5092f91	f779b4a	BM injects commit seam (pairingLock+generation); ZP calls SecurePairSave.updateAddress directly; one-lock-regime difference
+2026-12-09	android-test:com/bingemote/BarActionsTest.kt	pin	c8f539b85a	128d0e210a	5092f91	f779b4a	skip asserts identical relative seeks; BM wrong comment fixed in 2efa38b; remaining diff = ZP seeding idiom + Triage debug + @After
+2026-12-09	android:com/bingemote/MouseScreen.kt	pin	6736c31304	045ae7f6a4	5092f91	f779b4a	BM right-button gap fixed 5092f91 (release both on leave) + ~120/sec comment; remaining diff = ZP multi-source routing (InputRouter) by design
+2026-12-09	android:com/bingemote/MainActivity.kt	pin	7d569bc7ef	383951d57d	5092f91	f779b4a	ZP-only source routing + setup routes (yourPcZephyr, pairFromHome, openFromTop, toHome)
+2026-12-09	android:com/bingemote/MoviesScreen.kt	pin	73d3bcbcc7	0b03db1f99	5092f91	f779b4a	ZP-only Zephyr-source browsing (loadZephyr/startZephyrPlay/viaZephyr) vs BM generation-threaded loads; documented split
+2026-12-09	pc:HelperTls.cs	pin	17eef5278e	01a4f1f8f4	70dae80	85177b3	ZP compiles one source for two products (ZEPHYR_PLAYER -> TlsProduct identity split); BM is single-product; identity never crosses
+2026-12-09	pc:Movies.cs	pin	f8936169ca	43b7ad0bee	03a6845	85177b3	BM resolves vlcrc EffectivePassword at the HttpServer call site; ZP inside Play (fallbackPassword param); same precedence, verified
+2026-12-09	android:com/bingemote/HelperClient.kt	pin	b34760660b	5ab96707ef	d01f5fe	85177b3	Cross-app bugs fixed both sides: BM 70dae80 body-aware 401/403 classification, ZP 85177b3 relayCall 401-only + 422->BadAuth relay mapping; heal-probe idioms differ (RequestGate latch vs minHealProbeIntervalMs+generation), equivalent behavior
+2026-12-09	pc:PowerWake.cs	pin	5cdb14283d	9f45e2dcbe	d01f5fe	85177b3	ZP SwallowedDowns/ShouldSwallowButton machinery ported to BM (4afaa9e, 03a6845; DispatchWs token threading fixed d01f5fe); BM Build 48442027884 pending compile verification
+2026-12-09	android:com/bingemote/MainScreen.kt	pin	5a638f0e3c	eb8adf35eb	d01f5fe	85177b3	Behavior synced on own idioms (85177b3): ZP guarded structure ported - readback+toggle POSTs via snapshot, generation guard, run supersede, Main-thread apply; Build 48436147727 green. Idiom divergence accepted.
+2026-12-09	android:com/bingemote/SettingsScreen.kt	pin	c7ca41ce22	6a2b5101b7	d01f5fe	85177b3	Behavior synced on own idioms (f779b4a fix, verified Build 48436147727): ZP old unguarded config path replaced with BM's guarded structure on ZP idioms (helperVlcSnapshotWithGeneration, effectGen/tapGen, configReadbackRun supersede). Idiom divergence accepted.
+2026-12-09	pc:HttpServer.cs	pin	5c67e0592f	adce87501a	bf9464f	0936d57	BM: Origin/Host CSRF + DNS-rebinding guard ported from ZP HttpServer.cs:108-124 into Handle() after the IsPrivateAddress check (bf9464f). Idioms kept: BM comment style, no round tags.
+2026-12-09	pc:HttpServer.cs	pin	49ab4fbfef	adce87501a	8f1fdbd	0936d57	BM: play-stream _playGen bump now goes through BumpPlayGen() under _subGate (from ZP HttpServer.cs:25-30); the pick/load bumps were already gate-held. Head 8f1fdbd.
+2026-12-09	pc:ResumeTracker.cs	pin	bcd9da8cb9	ca4f8f13d8	e89aff2	0936d57	BM: full read-only suppression regime ported from ZP (dirty tracking, ClearedWhileSuppressed tombstones, generation-stamped retry loop, TryReadOnce/MergeDiskLocked, atomic save, test seams) + ResumeTrackerRetryTests (3 tests). Namespace + app-data folder adapted; Program.Log and VlcSetup.EffectivePassword verified present in BM.
