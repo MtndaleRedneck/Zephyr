@@ -5,12 +5,15 @@ name: Release
 # the mode input:
 #   verify  - gate run only. There is NO publish opt-in in verify mode: the publish jobs are
 #             skipped by their job condition, and no secret is materialised.
-#   release - the publish job for the dispatch target STARTS and its FIRST step is the
-#             fail-closed publish guard (tools/zsync/publish-guard.sh). The guard refuses
-#             unless the gate succeeded, the mode is release, the target matches the job and
-#             the tag carries the platform's release prefix - so the gate dependency and the
-#             explicit-release conditions are enforced and printed in the job log before any
-#             secret or build step runs. The job-level needs/if are the structural backstop.
+#   release - publication, gated four ways, all verified before any secret or write-permission
+#             step can run: the publish job's own if requires the gate success AND mode=release
+#             AND the matching target AND the platform tag prefix; its FIRST step is the
+#             fail-closed publish guard (tools/zsync/publish-guard.sh), which re-checks the
+#             same four conditions and stops the job with printed reasons.
+# A read-only publish-readiness job runs on EVERY dispatch (verify included): it evaluates the
+# exact production publish condition, prints each component, and itself fails if a release
+# dispatch would proceed on a failed gate. Verification dispatches use mode=verify plus an
+# intentionally invalid tag as a second guard: publish jobs never run in verification.
 on:
   workflow_dispatch:
     inputs:
@@ -44,11 +47,42 @@ jobs:
       - name: Shared-code release check (fail closed)
         run: bash zp/tools/zsync/release-check.sh --side zp --target "${{ inputs.target }}" --zp "$GITHUB_WORKSPACE/zp" --bm "$GITHUB_WORKSPACE/bm"
 
+  publish-readiness:
+    # Read-only assertion of the exact production publish condition. Runs on every dispatch,
+    # including verify mode, and prints each component. Fails the run if a release dispatch
+    # would proceed on a failed or missing gate. No secrets, contents:read, writes nothing.
+    if: always()
+    needs: [zsync-gate]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate the exact publish condition (read-only)
+        env:
+          GATE_RESULT: ${{ needs.zsync-gate.result }}
+          MODE: ${{ inputs.mode }}
+          TARGET: ${{ inputs.target }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gate="$GATE_RESULT"; mode="$MODE"; target="$TARGET"; tag="$TAG"
+          prefix_ok=no
+          case "$target:$tag" in
+            app:zephyr-android-v*) prefix_ok=yes ;;
+            pc:vlc-remote-v*)      prefix_ok=yes ;;
+          esac
+          echo "publish condition components: gate=$gate mode=$mode target=$target tag-prefix-ok=$prefix_ok"
+          would_publish=no
+          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$prefix_ok" = yes ]; then would_publish=yes; fi
+          echo "publication decision: $would_publish"
+          if [ "$mode" = release ] && [ "$would_publish" != yes ]; then
+            echo "REFUSED: release dispatch does not satisfy the publish condition" >&2
+            exit 1
+          fi
+
   publish-android:
-    # Publication dependency: needs zsync-gate (structural) AND mode=release/target=app (job
-    # condition) AND the fail-closed publish guard step, which re-checks the gate result,
-    # mode, target and tag prefix and stops the job before secrets or builds.
-    if: inputs.mode == 'release' && inputs.target == 'app'
+    # Production publish condition (exact; mirrored by publish-readiness and tested locally by
+    # tools/zsync/test-publish-condition.py): gate green AND explicit release mode AND this
+    # target AND the platform tag prefix. Plus the fail-closed publish guard as first step.
+    if: needs.zsync-gate.result == 'success' && inputs.mode == 'release' && inputs.target == 'app' && startsWith(inputs.tag, 'zephyr-android-v')
     needs: [zsync-gate]
     runs-on: ubuntu-latest
     permissions:
@@ -90,7 +124,7 @@ jobs:
           gh release create "${{ inputs.tag }}" "$APK" --title "${{ inputs.tag }}" --notes-file release-notes-app.md --latest=false
 
   publish-pc:
-    if: inputs.mode == 'release' && inputs.target == 'pc'
+    if: needs.zsync-gate.result == 'success' && inputs.mode == 'release' && inputs.target == 'pc' && startsWith(inputs.tag, 'vlc-remote-v')
     needs: [zsync-gate]
     runs-on: windows-latest
     permissions:
