@@ -78,6 +78,8 @@ jobs:
             trc=0; tout=$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null) || trc=$?
             # Only rc=0 with no matching ref is a definitive absence; every other rc is an
             # inconclusive lookup and fails closed. Peeled ^{} lines never decide the SHA.
+            # Release tags are lightweight by contract; an annotated tag reads as taken
+            # (tag-object SHA != commit) and is refused by design.
             if [ $trc -ne 0 ]; then echo "REFUSED: could not verify tag state on the remote (lookup rc=$trc) - failing closed" >&2; exit 1; fi
             tsha=$(printf '%s\n' "$tout" | awk '$0 !~ /\^\{\}/ { print $1; exit }')
             if [ -z "$tsha" ]; then tag_state=free
@@ -141,7 +143,9 @@ jobs:
           # Three-way, fail-closed lookup against the git status contract: only rc=0 with NO
           # matching ref means the tag is definitively absent; any other rc is an inconclusive
           # lookup and refuses publication. A tag already AT the gated commit is a same-SHA
-          # retry: proceed without deleting or overwriting anything.
+          # retry: proceed without deleting or overwriting anything. Release tags are
+          # lightweight by contract: this step creates them with plain git tag, and an
+          # annotated tag reads as taken (tag-object SHA != commit) and is refused by design.
           trc=0; tout=$(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null) || trc=$?
           if [ $trc -ne 0 ]; then
             echo "REFUSED: could not verify tag state on the remote (lookup rc=$trc) - failing closed" >&2
@@ -206,7 +210,9 @@ jobs:
           # The build and its hash verification are done; only now may the tag be reserved.
           # Three-way, fail-closed lookup: only exit 0 with NO matching ref means definitively
           # absent; any other exit code refuses publication. A tag already AT the gated commit
-          # is a same-SHA retry: proceed without deleting or overwriting anything.
+          # is a same-SHA retry: proceed without deleting or overwriting anything. Release
+          # tags are lightweight by contract: this step creates them with plain git tag, and
+          # an annotated tag reads as taken (tag-object SHA != commit) and is refused by design.
           $tout = git ls-remote --tags origin "refs/tags/$env:TAG" 2>$null | Where-Object { $_ -notmatch '\^\{\}' }
           if ($LASTEXITCODE -ne 0) { throw "REFUSED: could not verify tag state on the remote (lookup rc=$LASTEXITCODE) - failing closed" }
           $tsha = ($tout | Select-Object -First 1) -split "\s+" | Select-Object -First 1

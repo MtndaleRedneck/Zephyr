@@ -5,6 +5,8 @@
 #   - fresh tag:     definitively absent tag is reserved post-verification and published
 #   - same-SHA:      tag already at the gated commit publishes without delete or overwrite
 #   - wrong-SHA:     tag at another commit refuses, gh is never called
+#   - annotated:     an annotated tag AT the gated commit still refuses (lightweight-only
+#                    contract: its tag-object SHA never equals the commit), gh is never called
 #   - inconclusive:  a failing lookup refuses with a printed reason, gh is never called
 # No secrets anywhere: origin is a local bare repo, gh is a PATH stub that records calls.
 set -uo pipefail
@@ -75,6 +77,17 @@ out=$(bash "$W/block.sh" 2>&1); rc=$?
 ok "wrong-SHA: publish block refuses" "$rc" 1
 printf '%s' "$out" | grep -q 'REFUSED'; ok "wrong-SHA: refusal is explicit" "$?" 0
 ok "wrong-SHA: gh never called" "$(grep -c 'release create' "$GH_CALLS")" 0
+git push -q "$W/remote.git" ":refs/tags/$TAG"
+
+# --- case 3b: annotated tag AT the gated commit refuses (lightweight-only contract), gh never called ---
+git tag -a -m annotated "$TAG" "$SHA1"
+git push -q "$W/remote.git" "refs/tags/$TAG:refs/tags/$TAG"
+git tag -d "$TAG" >/dev/null
+: > "$GH_CALLS"
+out=$(bash "$W/block.sh" 2>&1); rc=$?
+ok "annotated: publish block refuses (lightweight-only contract)" "$rc" 1
+printf '%s' "$out" | grep -q 'REFUSED'; ok "annotated: refusal is explicit" "$?" 0
+ok "annotated: gh never called" "$(grep -c 'release create' "$GH_CALLS")" 0
 git push -q "$W/remote.git" ":refs/tags/$TAG"
 
 # --- case 4: inconclusive lookup refuses with a printed reason, gh never called ---
