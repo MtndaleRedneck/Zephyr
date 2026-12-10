@@ -86,7 +86,7 @@ namespace ZephyrPlayer
 
         public string IconStyle
         {
-            get { lock (_lock) return Read().IconStyle ?? "hollow"; }
+            get { lock (_lock) return Read().IconStyle ?? "filled"; }
             set { if (Array.IndexOf(IconStyles, value) < 0) return; Write(d => d with { IconStyle = value }); }
         }
 

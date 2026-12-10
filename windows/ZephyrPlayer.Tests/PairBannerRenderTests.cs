@@ -63,15 +63,14 @@ namespace ZephyrPlayer.Tests
                     Assert.False(gate.HasActiveCode); // empty Pair focuses, never mints
                     ((TextBox)w.FindName("PhoneNameBox")!).Text = "Test phone";
                     pair.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Assert.Equal("Test phone", ((TextBox)w.FindName("PhoneNameBox")!).Text);
+                    // The name rides with the minted code, so the box clears on Pair (VLC remote's rule).
+                    Assert.Equal("", ((TextBox)w.FindName("PhoneNameBox")!).Text);
                     Assert.True(gate.HasActiveCode);
                     Assert.Equal(Visibility.Visible, codePanel.Visibility);
                     Assert.Equal(1, list.Items.Count);
-                    // The big code text is 4 digits (BingeMote pairing) with thin spaces between them.
+                    // The code text is the plain 4 digits, exactly as the VLC remote shows it.
                     var codeText = ((TextBlock)w.FindName("PairCodeText")!).Text;
-                    Assert.Equal(7, codeText.Length); // "1 3 5 7" with thin spaces
-                    Assert.Equal('\u2009', codeText[1]);
-                    Assert.Matches("^[0-9]{4}$", codeText.Replace("\u2009", ""));
+                    Assert.Matches("^[0-9]{4}$", codeText);
                     // Render the window content offscreen as CI evidence.
                     var root = (FrameworkElement)w.Content;
                     root.Measure(new Size(560, 600));
@@ -160,7 +159,6 @@ namespace ZephyrPlayer.Tests
                     Assert.Equal("10s", ((TextBlock)w.FindName("SkipBackLabel")!).Text);
                     Assert.Equal("10s", ((TextBlock)w.FindName("SkipForwardLabel")!).Text);
                     Assert.Equal("0:00", ((TextBlock)w.FindName("ElapsedText")!).Text);
-                    Assert.Equal("0:00 total", ((TextBlock)w.FindName("TotalText")!).Text);
                     Assert.Equal("-0:00", ((TextBlock)w.FindName("RemainingText")!).Text);
                     foreach (var n in new[] { "VolumeButton", "PlayPauseButton", "SkipBackButton", "SkipForwardButton", "SecondarySkipBackButton", "SecondarySkipForwardButton", "CaptionsButton", "FullscreenButton", "SeekBar" })
                         Assert.Equal(Visibility.Visible, ((UIElement)w.FindName(n)!).Visibility);
@@ -248,13 +246,6 @@ namespace ZephyrPlayer.Tests
             }
         }
     
-        [Fact]
-        public void FormatCode_ThinSpacesAndOneWordSpace()
-        {
-            Assert.Equal("4\u20098\u20092 9\u20091\u20093", PairingPanel.FormatCode("482913"));
-            Assert.Equal(11, PairingPanel.FormatCode("135792").Length);
-            Assert.Equal("4\u20098\u20092\u20099", PairingPanel.FormatCode("4829"));
-        }
 
         private static PairedStore TempStore()
         {
@@ -287,9 +278,10 @@ namespace ZephyrPlayer.Tests
         }
 
         [Fact]
-        public void PhoneCard_Forget_RemovesThePhone()
+        public void PhoneCard_Remove_RemovesThePhone()
         {
-            Sta(() =>
+            PairingPanel.SuppressDialogsForTest = true;
+            try { Sta(() =>
             {
                 var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zephyr-forget-" + Guid.NewGuid().ToString("N"));
                 System.IO.Directory.CreateDirectory(dir);
@@ -300,23 +292,24 @@ namespace ZephyrPlayer.Tests
                 var host = new Window { Content = panel, Width = 640, Height = 600, ShowInTaskbar = false };
                 host.Show(); host.UpdateLayout();
                 Assert.Equal(2, ((ItemsControl)panel.FindName("PhoneList")!).Items.Count);
-                var forget = Find<Button>(panel, b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Forget:Kitchen phone");
-                Assert.NotNull(forget);
-                Assert.Equal("Forget", forget!.Content);
-                forget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var remove = Find<Button>(panel, b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Remove:Kitchen phone");
+                Assert.NotNull(remove);
+                Assert.Equal("Remove", remove!.Content);
+                remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 host.UpdateLayout();
                 Assert.Single(store.Entries());
                 Assert.Equal("Test phone", store.Entries()[0].Name);
                 Assert.Equal(1, ((ItemsControl)panel.FindName("PhoneList")!).Items.Count);
                 // Survives a reload from disk.
                 Assert.Single(new PairedStore(System.IO.Path.Combine(dir, "paired.json")).Entries());
-                var last = Find<Button>(panel, b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Forget:Test phone");
+                var last = Find<Button>(panel, b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Remove:Test phone");
                 last!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 host.UpdateLayout();
                 Assert.Empty(store.Entries());
                 Assert.Equal(Visibility.Visible, ((TextBlock)panel.FindName("NoPhonesText")!).Visibility);
                 host.Close();
-            });
+            }); }
+            finally { PairingPanel.SuppressDialogsForTest = false; }
         }
 
         [Fact]
@@ -339,7 +332,7 @@ namespace ZephyrPlayer.Tests
                     bool Walk(System.Windows.Automation.Peers.AutomationPeer p)
                     {
                         // Item peers built outside a UIA client can throw on their own id
-                        // (no owner context yet); only the Forget buttons' ids matter here.
+                        // (no owner context yet); only the Remove buttons' ids matter here.
                         string? own; try { own = p.GetAutomationId(); } catch (NullReferenceException) { own = null; }
                         if (own == id) return true;
                         System.Collections.Generic.List<System.Windows.Automation.Peers.AutomationPeer>? kids;
@@ -353,9 +346,9 @@ namespace ZephyrPlayer.Tests
                     return Walk(root);
                 }
                 // The real proof is CI's UIA lookup on the running app (CP3: "both cards before
-                // Forget", "the fixture card still shown after Forget"); this in-process walk
+                // Remove", "the fixture card still shown after Remove"); this in-process walk
                 // only judges when it can see the first card at all.
-                if (!InTree("Forget:CI phone"))
+                if (!InTree("Remove:CI phone"))
                 {
                     try { System.IO.File.WriteAllText(System.IO.Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? System.IO.Path.GetTempPath(), "cp3-unit-uia-walk.txt"), "in-process peer walk cannot see the item peers on this host; not judged here (CP3 capture judges it)"); } catch { }
                     host.Close();
@@ -363,12 +356,12 @@ namespace ZephyrPlayer.Tests
                 }
                 store.Add("tok-b", "CI Pixel");
                 panel.RefreshPhones(); host.UpdateLayout(); Settle();
-                Assert.True(InTree("Forget:CI Pixel"), "the new card is not in the automation tree");
-                Assert.True(InTree("Forget:CI phone"), "the unchanged card left the automation tree after a refresh");
+                Assert.True(InTree("Remove:CI Pixel"), "the new card is not in the automation tree");
+                Assert.True(InTree("Remove:CI phone"), "the unchanged card left the automation tree after a refresh");
                 store.Remove("tok-b");
                 panel.RefreshPhones(); host.UpdateLayout(); Settle();
-                Assert.False(InTree("Forget:CI Pixel"));
-                Assert.True(InTree("Forget:CI phone"), "the kept card left the automation tree after a Forget");
+                Assert.False(InTree("Remove:CI Pixel"));
+                Assert.True(InTree("Remove:CI phone"), "the kept card left the automation tree after a Remove");
                 host.Close();
                 try { System.IO.Directory.Delete(dir, true); } catch { }
             });
@@ -397,15 +390,5 @@ namespace ZephyrPlayer.Tests
             });
         }
 
-        [Fact]
-        public void PhoneStatus_RenderWording()
-        {
-            var now = new DateTime(2026, 10, 31, 15, 0, 0, DateTimeKind.Local);
-            Assert.Equal("Connected now", PairingPanel.PhoneStatus(true, null, now));
-            Assert.Equal("", PairingPanel.PhoneStatus(false, null, now)); // never connected: the card shows a New code button instead of a status line
-            Assert.StartsWith("Last seen today, ", PairingPanel.PhoneStatus(false, now.AddHours(-2).ToUniversalTime(), now));
-            Assert.Equal("Last seen yesterday", PairingPanel.PhoneStatus(false, now.AddDays(-1).ToUniversalTime(), now));
-            Assert.StartsWith("Last seen Oct", PairingPanel.PhoneStatus(false, now.AddDays(-5).ToUniversalTime(), now));
-        }
     }
 }

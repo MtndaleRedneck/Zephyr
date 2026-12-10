@@ -69,7 +69,7 @@ namespace ZephyrPlayer.Tests
             Assert.Equal(10, s.PrimarySkipSeconds);
             Assert.Equal(30, s.SecondarySkipSeconds);
             Assert.Equal("original", s.BarColorStyle); // unset default (2.0.2)
-            Assert.Equal("hollow", s.IconStyle);
+            Assert.Equal("filled", s.IconStyle);
             Assert.True(s.ShowSpeed);
             Assert.True(s.ShowSleepTimer);
             Assert.Equal(100, s.LastVolume);
@@ -140,7 +140,7 @@ namespace ZephyrPlayer.Tests
             s.BarColorStyle = "purple";
             Assert.Equal("original", s.BarColorStyle); // unset default (2.0.2)
             s.IconStyle = "sparkly";
-            Assert.Equal("hollow", s.IconStyle);
+            Assert.Equal("filled", s.IconStyle);
         }
 
         [Fact]

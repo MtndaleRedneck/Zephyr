@@ -10,7 +10,7 @@ namespace ZephyrPlayer.Tests
 {
     /// <summary>
     /// Carried from 2.0.2 RedesignRender (Settings_Nav_Titles_Version, Settings_LivePreview_FollowsSettings),
-    /// adapted to the 3.0 Settings (section titles of the 3.0 nav (dormant Movies folder section removed in the Midnight Slate rebuild; the folder picker lives on Home), "v3.0.0" version line,
+    /// adapted to the 3.0 Settings (section titles of the 3.0 nav (dormant Movies folder section removed in the 3.0 rebuild; the folder picker lives on Home), "v3.0.0" version line,
     /// PlaybackPreview as the live preview). Same intent: every nav entry shows its title, the version line is the
     /// real assembly version, an unknown section does not switch, and the preview follows each setting.
     /// </summary>
@@ -108,7 +108,7 @@ namespace ZephyrPlayer.Tests
                 var preview = (PlaybackPreview)((ContentControl)window.FindName("BarPreview")!).Content;
                 string Text(string name) => ((TextBlock)preview.FindName(name)!).Text;
                 Color Ring(string name) => ((SolidColorBrush)((System.Windows.Shapes.Shape)preview.FindName(name)!).Stroke).Color;
-                var white = Color.FromRgb(0xF0, 0xF2, 0xF5);
+                var white = Color.FromRgb(0xF5, 0xF5, 0xF7);
                 Assert.Equal("10s", Text("SkipBackLabel"));
                 Assert.Equal("30s", Text("SecondarySkipBackLabel"));
                 Assert.Equal(white, Ring("SkipBackRing"));
@@ -121,7 +121,10 @@ namespace ZephyrPlayer.Tests
                 Assert.Equal(Brand.Orange, Ring("SkipBackRing"));
                 Assert.Equal(white, ((SolidColorBrush)((TextBlock)preview.FindName("SkipBackLabel")!).Foreground).Color);
                 settings.IconStyle = "filled"; Pump(); Pump();
-                Assert.Equal(Brand.Orange, ((SolidColorBrush)((System.Windows.Shapes.Shape)preview.FindName("PlayRing")!).Fill).Color);
+                // Filled disc in an accent style: the accent ombre (matches the real bar).
+                var previewPlayFill = Assert.IsType<LinearGradientBrush>(((System.Windows.Shapes.Shape)preview.FindName("PlayRing")!).Fill);
+                Assert.Equal(Color.FromRgb(0xFA, 0x96, 0x35), previewPlayFill.GradientStops[0].Color);
+                Assert.Equal(Brand.Orange, previewPlayFill.GradientStops[1].Color);
                 settings.ShowSpeed = false; settings.ShowSleepTimer = false; Pump(); Pump();
                 Assert.Equal(Visibility.Collapsed, ((UIElement)preview.FindName("SpeedButton")!).Visibility);
                 Assert.Equal(Visibility.Collapsed, ((UIElement)preview.FindName("SleepButton")!).Visibility);
