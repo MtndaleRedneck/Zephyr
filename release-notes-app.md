@@ -2,6 +2,13 @@
 
 **Fixed**
 - Skip this version is gone from the update pop-up, so every new version is shown.
+- Mouse, keyboard, volume and movies now recover by themselves when the PC's media player password changes, instead of making you pair again.
+- The app no longer asks you to pair again after a brief PC hiccup or a Wi-Fi change.
+- Streaming a movie no longer adds a second silent card to the notification shade when the playback controls are already there.
+
+**Improved**
+- The Your PC screen now shows what each connection check is doing while it runs.
+- The home screen now tells you when an update for the PC app is ready.
 
 ## Zephyr 1.13.3
 
