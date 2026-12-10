@@ -62,6 +62,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           TARGET: ${{ inputs.target }}
           TAG: ${{ inputs.tag }}
+          GATED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           gate="$GATE_RESULT"; mode="$MODE"; target="$TARGET"; tag="$TAG"
@@ -72,16 +73,20 @@ jobs:
           esac
           notes="release-notes-$target.md"
           notes_ok=no; [ -s "$notes" ] && notes_ok=yes
-          tag_free=no
+          tag_state=unknown
           if [ "$tag_ok" = yes ]; then
             tout=$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null); trc=$?
-            if [ $trc -eq 0 ] && [ -n "$tout" ]; then tag_free=no
-            elif [ $trc -eq 0 ] || [ $trc -eq 2 ]; then tag_free=yes
-            else echo "REFUSED: could not verify tag state on the remote (lookup rc=$trc) - failing closed" >&2; exit 1; fi
+            # Only rc=0 with no matching ref is a definitive absence; every other rc is an
+            # inconclusive lookup and fails closed. Peeled ^{} lines never decide the SHA.
+            if [ $trc -ne 0 ]; then echo "REFUSED: could not verify tag state on the remote (lookup rc=$trc) - failing closed" >&2; exit 1; fi
+            tsha=$(printf '%s' "$tout" | grep -v '\^{}' | awk 'NR==1{print $1}')
+            if [ -z "$tsha" ]; then tag_state=free
+            elif [ "$tsha" = "$GATED_SHA" ]; then tag_state=retry
+            else tag_state=taken; fi
           fi
-          echo "publish condition components: gate=$gate mode=$mode target=$target tag-syntax-ok=$tag_ok tag-free=$tag_free notes-file=$notes present=$notes_ok"
+          echo "publish condition components: gate=$gate mode=$mode target=$target tag-syntax-ok=$tag_ok tag-state=$tag_state notes-file=$notes present=$notes_ok"
           would_publish=no
-          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$tag_ok" = yes ] && [ "$tag_free" = yes ] && [ "$notes_ok" = yes ]; then would_publish=yes; fi
+          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$tag_ok" = yes ] && { [ "$tag_state" = free ] || [ "$tag_state" = retry ]; } && [ "$notes_ok" = yes ]; then would_publish=yes; fi
           echo "publication decision: $would_publish"
           if [ "$mode" = release ] && [ "$would_publish" != yes ]; then
             echo "REFUSED: release dispatch does not satisfy the publish condition" >&2
@@ -106,16 +111,6 @@ jobs:
           TARGET: ${{ inputs.target }}
           TAG: ${{ inputs.tag }}
         run: bash tools/zsync/publish-guard.sh app
-      - name: Reserve the release tag at the gated commit (create-only)
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          # Reserve the exact tag AT the gated commit before the build starts. The push is
-          # create-only: it fails if the tag already exists, so no one (including this run)
-          # can overwrite a ref, and after this step no conflicting tag can appear.
-          git tag "$TAG" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG:refs/tags/$TAG"
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
@@ -138,20 +133,31 @@ jobs:
       - name: Publish reviewed build
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           test -s release-notes-app.md
-          # Publish against the RESERVED tag: it must exist and still point at the gated
-          # commit. Lookup is fail-closed: an inconclusive answer refuses publication.
+          # The build and its hash verification are done; only now may the tag be reserved.
+          # Three-way, fail-closed lookup against the git status contract: only rc=0 with NO
+          # matching ref means the tag is definitively absent; any other rc is an inconclusive
+          # lookup and refuses publication. A tag already AT the gated commit is a same-SHA
+          # retry: proceed without deleting or overwriting anything.
           tout=$(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null); trc=$?
           if [ $trc -ne 0 ]; then
-            echo "REFUSED: could not verify the reserved tag (lookup rc=$trc) - failing closed" >&2
+            echo "REFUSED: could not verify tag state on the remote (lookup rc=$trc) - failing closed" >&2
             exit 1
           fi
-          tsha=$(printf '%s' "$tout" | awk '{print $1}')
-          [ -n "$tsha" ] || { echo "REFUSED: reserved tag $TAG is missing on the remote" >&2; exit 1; }
-          [ "$tsha" = "$GITHUB_SHA" ] || { echo "REFUSED: reserved tag points at $tsha, not the gated commit $GITHUB_SHA" >&2; exit 1; }
-          echo "publication tag verified: $TAG at gated commit $tsha"
+          tsha=$(printf '%s' "$tout" | grep -v '\^{}' | awk 'NR==1{print $1}')
+          if [ -z "$tsha" ]; then
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG:refs/tags/$TAG"
+            echo "tag reserved after artifact verification: $TAG at gated commit $GITHUB_SHA"
+          elif [ "$tsha" = "$GITHUB_SHA" ]; then
+            echo "same-SHA retry: tag $TAG already points at the gated commit - no deletion, no overwrite"
+          else
+            echo "REFUSED: tag $TAG points at $tsha, not the gated commit $GITHUB_SHA" >&2
+            exit 1
+          fi
           gh release create "$TAG" "$APK" --title "$TAG" --notes-file release-notes-app.md --latest=false
 
   publish-pc:
@@ -170,14 +176,6 @@ jobs:
           TARGET: ${{ inputs.target }}
           TAG: ${{ inputs.tag }}
         run: bash tools/zsync/publish-guard.sh pc
-      - name: Reserve the release tag at the gated commit (create-only)
-        shell: bash
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          git tag "$TAG" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG:refs/tags/$TAG"
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: 10.0.x
@@ -198,17 +196,29 @@ jobs:
       - name: Publish reviewed build
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path release-notes-pc.md)) { throw 'release-notes-pc.md missing' }
           $f = @(Get-ChildItem "windows/ZephyrVlcRemote/Output/ZephyrVLCRemote-PC-*.exe")
           if ($f.Count -ne 1) { throw "expected one helper installer, found $($f.Count)" }
-          # Publish against the RESERVED tag: it must exist and still point at the gated commit.
-          $tout = git ls-remote --tags origin "refs/tags/$env:TAG" 2>$null
-          if ($LASTEXITCODE -ne 0) { throw "REFUSED: could not verify the reserved tag (lookup failed) - failing closed" }
-          $tsha = ($tout -split "\s+")[0]
-          if (-not $tsha) { throw "REFUSED: reserved tag $env:TAG is missing on the remote" }
-          if ($tsha -ne $env:GITHUB_SHA) { throw "REFUSED: reserved tag points at $tsha, not the gated commit $env:GITHUB_SHA" }
-          Write-Output "publication tag verified: $env:TAG at gated commit $tsha"
+          # The build and its hash verification are done; only now may the tag be reserved.
+          # Three-way, fail-closed lookup: only exit 0 with NO matching ref means definitively
+          # absent; any other exit code refuses publication. A tag already AT the gated commit
+          # is a same-SHA retry: proceed without deleting or overwriting anything.
+          $tout = git ls-remote --tags origin "refs/tags/$env:TAG" 2>$null | Where-Object { $_ -notmatch '\^\{\}' }
+          if ($LASTEXITCODE -ne 0) { throw "REFUSED: could not verify tag state on the remote (lookup rc=$LASTEXITCODE) - failing closed" }
+          $tsha = ($tout | Select-Object -First 1) -split "\s+" | Select-Object -First 1
+          if (-not $tsha) {
+            git tag "$env:TAG" "$env:GITHUB_SHA"
+            if ($LASTEXITCODE -ne 0) { throw "tag creation failed" }
+            git push origin "refs/tags/$($env:TAG):refs/tags/$($env:TAG)"
+            if ($LASTEXITCODE -ne 0) { throw "create-only tag push failed - refusing to overwrite" }
+            Write-Output "tag reserved after artifact verification: $env:TAG at gated commit $env:GITHUB_SHA"
+          } elseif ($tsha -eq $env:GITHUB_SHA) {
+            Write-Output "same-SHA retry: tag $env:TAG already points at the gated commit - no deletion, no overwrite"
+          } else {
+            throw "REFUSED: tag $env:TAG points at $tsha, not the gated commit $env:GITHUB_SHA"
+          }
           gh release create "$env:TAG" $f[0].FullName --title "$env:TAG" --notes-file release-notes-pc.md --latest=false
