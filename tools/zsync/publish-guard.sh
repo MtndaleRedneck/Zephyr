@@ -16,6 +16,7 @@ gate="${GATE_RESULT:-missing}"
 mode="${MODE:-missing}"
 target="${TARGET:-missing}"
 tag="${TAG:-}"
+remote="${TAG_REMOTE:-origin}"
 case "$job" in
   app) re='^zephyr-android-v[0-9]+\.[0-9]+\.[0-9]+$'; notes='release-notes-app.md' ;;
   pc)  re='^vlc-remote-v[0-9]+\.[0-9]+\.[0-9]+$';      notes='release-notes-pc.md' ;;
@@ -27,7 +28,7 @@ notes_ok=no; [ -s "$notes" ] && notes_ok=yes
 # different commit than the one this run checked out, built and gated.
 tag_free=no
 if [ "$tag_ok" = yes ]; then
-  tlookup=$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null; echo "rc=$?")
+  tlookup=$(git ls-remote --tags "$remote" "refs/tags/$tag" 2>/dev/null; echo "rc=$?")
   trc="${tlookup##*rc=}"
   if [ "$trc" = "0" ] && printf '%s' "$tlookup" | grep -q 'refs/tags/'; then
     tag_free=no
