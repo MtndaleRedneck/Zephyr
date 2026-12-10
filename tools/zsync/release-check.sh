@@ -43,4 +43,4 @@ touched=$(mktemp)
 trap 'rm -f "$touched"' EXIT
 git -C "$self" diff --name-only "$base"..HEAD > "$touched"
 echo "zsync release gate: $side/$target, base $base, $(wc -l < "$touched") files touched since then"
-python3 "$tool" --bm "$bm" --zp "$zp" --log "$log" check --release --infer --maps "$maps" --touched "$touched"
+python3 "$tool" --bm "$bm" --zp "$zp" --log "$log" check --release --infer --maps "$maps" --touched "$touched" --side "$side"

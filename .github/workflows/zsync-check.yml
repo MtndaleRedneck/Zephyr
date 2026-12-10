@@ -21,7 +21,7 @@ jobs:
       - name: Check
         run: |
           git -C zp diff --name-only "origin/${{ github.base_ref || 'main' }}...HEAD" > touched.txt 2>/dev/null || : > touched.txt
-          python3 zp/tools/zsync/zsync.py --bm bm --zp zp --log zp/tools/zsync/SYNC-LOG.tsv check --ci --infer --touched touched.txt || true
+          python3 zp/tools/zsync/zsync.py --bm bm --zp zp --log zp/tools/zsync/SYNC-LOG.tsv check --ci --infer --touched touched.txt --side zp || true
       - name: Weekly summary
         if: github.event_name != 'pull_request'
         run: python3 zp/tools/zsync/zsync.py --bm bm --zp zp --log zp/tools/zsync/SYNC-LOG.tsv summary >> "$GITHUB_STEP_SUMMARY" || true
