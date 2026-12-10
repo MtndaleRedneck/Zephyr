@@ -11,6 +11,9 @@
 #   5. the platform's release-notes file exists at the checked-out ref,
 #   6. the tag is definitively absent on the remote (free) or already points at this exact
 #      commit (same-SHA retry; nothing is deleted or overwritten).
+# Release tags are lightweight by contract: the workflow creates them with plain git tag,
+# and an annotated tag is refused by design - its tag-object SHA never equals the commit,
+# so it reads as taken. Same-SHA recovery covers lightweight tags only.
 # Any miss refuses with a printed reason and a non-zero exit, stopping the job.
 set -euo pipefail
 job="${1:?job (app|pc) required}"

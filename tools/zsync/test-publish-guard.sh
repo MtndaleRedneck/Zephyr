@@ -41,6 +41,14 @@ git push -q "$R" "refs/tags/vlc-remote-v1.2.4:refs/tags/vlc-remote-v1.2.4" 2>/de
 TAG_REMOTE="$R" GATE_RESULT=success MODE=release TARGET=pc TAG=vlc-remote-v1.2.4 bash "$GUARD" pc >/dev/null 2>&1; ok "guard allows same-SHA retry tag" $? 0
 git push -q "$R" ":refs/tags/vlc-remote-v1.2.4" 2>/dev/null
 
+# annotated tag AT this checkout's commit is refused by design (lightweight-only contract:
+# its tag-object SHA never equals the commit, so it reads as taken)
+git tag -a -m annotated vlc-remote-v1.2.5 "$SHA2"
+git push -q "$R" "refs/tags/vlc-remote-v1.2.5:refs/tags/vlc-remote-v1.2.5" 2>/dev/null
+TAG_REMOTE="$R" GATE_RESULT=success MODE=release TARGET=pc TAG=vlc-remote-v1.2.5 bash "$GUARD" pc >/dev/null 2>&1; ok "annotated tag at same commit refuses (lightweight-only contract)" $? 1
+git push -q "$R" ":refs/tags/vlc-remote-v1.2.5" 2>/dev/null
+git tag -d vlc-remote-v1.2.5 >/dev/null
+
 # publication verification accepts only the reserved tag at the gated SHA (mirrors publish step)
 tout=$(git ls-remote --tags "$R" "refs/tags/vlc-remote-v9.9.9" 2>/dev/null); trc=$?
 tsha=$(printf '%s' "$tout" | awk '{print $1}')
