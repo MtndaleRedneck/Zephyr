@@ -13,13 +13,15 @@ namespace ZephyrPlayer
 {
     public partial class MainWindow : Window
     {
-        private static readonly SolidColorBrush RingDefault = new(Color.FromRgb(0xF0, 0xF2, 0xF5));
+        // Design-language palette (Theme.xaml holds the same values for XAML).
+        private static readonly SolidColorBrush RingDefault = new(Color.FromRgb(0xF5, 0xF5, 0xF7));
         private static readonly SolidColorBrush Orange = new(Brand.Orange);
         private static readonly SolidColorBrush OrangeTint = new(Color.FromArgb(0x1A, 0xF9, 0x7C, 0x02));
-        private static readonly SolidColorBrush WhiteTint = new(Color.FromArgb(0x1A, 0xF0, 0xF2, 0xF5));
-        private static readonly SolidColorBrush Gold = new(Color.FromRgb(0xF0, 0xC2, 0x3E));
-        private static readonly SolidColorBrush Muted = new(Color.FromRgb(0xA7, 0xAF, 0xBC));
-        private static readonly SolidColorBrush Dark = new(Color.FromRgb(0x0B, 0x0D, 0x10));
+        // Filled Play disc in the orange style: the accent ombre (lightened 20% per channel on top).
+        private static readonly LinearGradientBrush PlayOmbre = new(Color.FromRgb(0xFA, 0x96, 0x35), Color.FromRgb(0xF9, 0x7C, 0x02), new Point(0.5, 0), new Point(0.5, 1));
+        private static readonly SolidColorBrush WhiteTint = new(Color.FromArgb(0x1A, 0xF5, 0xF5, 0xF7));
+        private static readonly SolidColorBrush Muted = new(Color.FromRgb(0xA0, 0xA0, 0xAA));
+        private static readonly SolidColorBrush Dark = new(Color.FromRgb(0x0C, 0x0C, 0x0E));
 
         // Brushes are shared app-wide; Freeze makes them safe to touch from any
         // thread (each test case runs on its own STA thread - unfrozen statics
@@ -27,8 +29,7 @@ namespace ZephyrPlayer
         static MainWindow()
         {
             RingDefault.Freeze();
-            Orange.Freeze(); OrangeTint.Freeze(); WhiteTint.Freeze();
-            Gold.Freeze();
+            Orange.Freeze(); OrangeTint.Freeze(); WhiteTint.Freeze(); PlayOmbre.Freeze();
             Muted.Freeze();
             Dark.Freeze();
         }
@@ -67,11 +68,14 @@ namespace ZephyrPlayer
             ControlBar.Width = BarWidth(sizeInfo.NewSize.Width);
         }
 
-        /// <summary>One centered pill in both windowed and fullscreen: the window width minus the
-        /// carried 24px side margins, capped at 780 (room for the enlarged skip cluster) and never
-        /// wider than the window minus those margins.</summary>
-        internal static double BarWidth(double available) =>
-            Math.Max(0, Math.Min(780, available - 48));
+        /// <summary>One centered pill in both windowed and fullscreen, sized to the window:
+        /// about 55% of the width, never narrower than 480, never wider than 880, and
+        /// always inside the window minus the carried 24px side margins.</summary>
+        internal static double BarWidth(double available)
+        {
+            var wanted = Math.Min(880, Math.Max(480, available * 0.55));
+            return Math.Max(0, Math.Min(wanted, available - 48));
+        }
 
         private void OnHome(object sender, RoutedEventArgs e) => HomeRequested?.Invoke();
 
@@ -315,7 +319,6 @@ namespace ZephyrPlayer
                     var time = _player.Time;
                     SeekBar.Value = 1000.0 * time / length;
                     ElapsedText.Text = Format(time);
-                    TotalText.Text = Format(length) + " total";
                     RemainingText.Text = "-" + Format(Math.Max(0, length - time));
                 }
             }
@@ -747,8 +750,9 @@ namespace ZephyrPlayer
         {
             _secondaryBackHighlight.Stop();_secondaryForwardHighlight.Stop();
             var style = _settings.BarColorStyle;
-            // The 2.0.2 colour matrix (original: white primary rings and labels, orange secondary arrows and
-            // labels, orange Play), applied to the 3.0 controls.
+            // The colour matrix, applied to the 3.0 controls. The default is quiet: every skip icon
+            // and label in the text colour; the accent is reserved for the seek fill, the Play disc
+            // and selected states. The other styles are opt-in.
             Brush priRing, priLabel, secRing, secLabel, play, icons;
             switch (style)
             {
@@ -756,10 +760,8 @@ namespace ZephyrPlayer
                 case "white": priRing = priLabel = secRing = secLabel = play = RingDefault; icons = RingDefault; break;
                 case "twotone": priRing = secRing = Orange; priLabel = secLabel = RingDefault; play = Orange; icons = RingDefault; break;
                 case "inverse": priRing = secRing = RingDefault; priLabel = secLabel = Orange; play = Orange; icons = Orange; break;
-                default: priRing = priLabel = RingDefault; secRing = secLabel = Orange; play = Orange; icons = RingDefault; break;
+                default: priRing = priLabel = secRing = secLabel = RingDefault; play = Orange; icons = RingDefault; break;
             }
-
-            var times = Orange;
 
             SkipBackRing.Stroke = priRing;
             SkipForwardRing.Stroke = priRing;
@@ -782,15 +784,15 @@ namespace ZephyrPlayer
             var hollow = _settings.IconStyle == "hollow";
             var playIsOrange = ReferenceEquals(play, Orange);
             PlayRing.Stroke = hollow ? play : Brushes.Transparent;
-            PlayRing.Fill = hollow ? (playIsOrange ? OrangeTint : WhiteTint) : play;   // 2.0.2: 10 % tint inside the ring
+            PlayRing.Fill = hollow ? (playIsOrange ? OrangeTint : WhiteTint) : (playIsOrange ? PlayOmbre : play);   // hollow: 10 % tint ring; filled: solid disc (ombre in the orange style)
             PlayGlyph.Fill = hollow ? play : Dark;
             foreach (var child in PauseGlyph.Children)
                 if (child is System.Windows.Shapes.Rectangle r) r.Fill = hollow ? play : Dark;
 
-            // The 2.0.2 time colours ride the colour style; the palette values are Midnight Slate.
-            ElapsedText.Foreground = times;
-            TotalText.Foreground = style == "original" ? Muted : times;
-            RemainingText.Foreground = style == "orange" ? Orange : RingDefault;
+            // Times stay neutral in every colour style: elapsed in the text colour, remaining
+            // muted. The accent is reserved for the seek fill, primary buttons and selected states.
+            ElapsedText.Foreground = RingDefault;
+            RemainingText.Foreground = Muted;
             VolumeButton.Foreground = icons;
             SpeedButton.Foreground = icons;
             SleepButton.Foreground = icons;

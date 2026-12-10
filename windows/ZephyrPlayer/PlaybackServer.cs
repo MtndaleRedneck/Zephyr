@@ -187,14 +187,15 @@ namespace ZephyrPlayer
                     switch (outcome)
                     {
                         case PairOutcome.Ok:
-                            await Reply(ctx, 200, "{\"token\":\"" + newToken + "\"}");
+                            // Same shape as the VLC remote's /pair: the token plus this PC's name.
+                            await Reply(ctx, 200, System.Text.Json.JsonSerializer.Serialize(new { token = newToken, name = Environment.MachineName }));
                             return;
                         case PairOutcome.Locked:
-                            // Per-source backoff (at most 30 s, only for the sending address): the phone says "wait a moment", never "restart the PC".
-                            await Reply(ctx, 429, "{\"error\":\"locked\",\"detail\":\"Too many wrong codes. Wait a few seconds and try again. If it keeps failing, press Pair on the PC for a new code.\"}");
+                            // Same words as the VLC remote's lock answer.
+                            await Reply(ctx, 429, "{\"error\":\"locked\",\"detail\":\"Too many wrong codes. Press Pair again in Zephyr Player on the PC.\"}");
                             return;
                         case PairOutcome.TooManyPhones:
-                            await Reply(ctx, 409, "{\"error\":\"too many phones\"}");
+                            await Reply(ctx, 409, "{\"error\":\"too many phones\",\"detail\":\"This PC already has " + PairingGate.MaxPhones + " phones paired. Remove one in Zephyr Player on the PC to make room.\"}");
                             return;
                         case PairOutcome.CodeExpired:
                             // The code died on screen: distinct from a WRONG code so
@@ -207,10 +208,10 @@ namespace ZephyrPlayer
                             await Reply(ctx, 503, "{\"error\":\"pairing paused\",\"detail\":\"Pairing is paused on this PC right now - nothing was changed. Restart the Player and try again.\"}");
                             return;
                         case PairOutcome.NoCode:
-                            await Reply(ctx, 403, "{\"error\":\"no code\",\"detail\":\"No code is showing on the PC. Open pairing on the PC first.\"}");
+                            await Reply(ctx, 403, "{\"error\":\"no code\",\"detail\":\"No pairing code is showing on the PC right now. Press Pair in Zephyr Player first.\"}");
                             return;
                         default: // BadCode
-                            await Reply(ctx, 403, "{\"error\":\"bad code\",\"detail\":\"Wrong code - check the code on the PC screen.\"}");
+                            await Reply(ctx, 403, "{\"error\":\"bad code\",\"detail\":\"Wrong code. Check the code on the PC and try again.\"}");
                             return;
                     }
                 }
