@@ -1,11 +1,25 @@
 name: Release
 # Gated normal publication for Zephyr VLC Remote, Android and Windows.
-# The zsync gate (shared files in step with BingeMote, or documented differences) runs on every
-# dispatch and fails closed. Publish jobs run only when the gate succeeded AND publish=true.
-# With publish=false the dispatch is a dry gate run: nothing is built for release, nothing ships.
+#
+# Every dispatch runs the zsync shared-code gate (fail closed). What happens next depends on
+# the mode input:
+#   verify  - gate run only. There is NO publish opt-in in verify mode: the publish jobs are
+#             skipped by their job condition, and no secret is materialised.
+#   release - the publish job for the dispatch target STARTS and its FIRST step is the
+#             fail-closed publish guard (tools/zsync/publish-guard.sh). The guard refuses
+#             unless the gate succeeded, the mode is release, the target matches the job and
+#             the tag carries the platform's release prefix - so the gate dependency and the
+#             explicit-release conditions are enforced and printed in the job log before any
+#             secret or build step runs. The job-level needs/if are the structural backstop.
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'verify = gate check only, nothing can publish; release = gated publication'
+        required: true
+        default: verify
+        type: choice
+        options: [verify, release]
       target:
         description: 'app (Android) or pc (Windows helper)'
         required: true
@@ -15,15 +29,11 @@ on:
         description: 'release tag: zephyr-android-vX.Y.Z (app) or vlc-remote-vX.Y.Z (pc)'
         required: true
         type: string
-      publish:
-        description: 'Create the public GitHub release. Off = gate check only, nothing publishes.'
-        default: false
-        type: boolean
 permissions:
   contents: read
 jobs:
   zsync-gate:
-    # Fail-closed like BingeMote's release-gate: a failed, skipped or missing check stops publication.
+    # Fail closed like BingeMote's release-gate: a failed, skipped or missing check stops publication.
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -35,13 +45,23 @@ jobs:
         run: bash zp/tools/zsync/release-check.sh --side zp --target "${{ inputs.target }}" --zp "$GITHUB_WORKSPACE/zp" --bm "$GITHUB_WORKSPACE/bm"
 
   publish-android:
-    if: needs.zsync-gate.result == 'success' && inputs.publish && inputs.target == 'app' && startsWith(inputs.tag, 'zephyr-android-v')
+    # Publication dependency: needs zsync-gate (structural) AND mode=release/target=app (job
+    # condition) AND the fail-closed publish guard step, which re-checks the gate result,
+    # mode, target and tag prefix and stops the job before secrets or builds.
+    if: inputs.mode == 'release' && inputs.target == 'app'
     needs: [zsync-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Publish guard (fail closed)
+        env:
+          GATE_RESULT: ${{ needs.zsync-gate.result }}
+          MODE: ${{ inputs.mode }}
+          TARGET: ${{ inputs.target }}
+          TAG: ${{ inputs.tag }}
+        run: bash tools/zsync/publish-guard.sh app
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
@@ -70,13 +90,21 @@ jobs:
           gh release create "${{ inputs.tag }}" "$APK" --title "${{ inputs.tag }}" --notes-file release-notes-app.md --latest=false
 
   publish-pc:
-    if: needs.zsync-gate.result == 'success' && inputs.publish && inputs.target == 'pc' && startsWith(inputs.tag, 'vlc-remote-v')
+    if: inputs.mode == 'release' && inputs.target == 'pc'
     needs: [zsync-gate]
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Publish guard (fail closed)
+        shell: bash
+        env:
+          GATE_RESULT: ${{ needs.zsync-gate.result }}
+          MODE: ${{ inputs.mode }}
+          TARGET: ${{ inputs.target }}
+          TAG: ${{ inputs.tag }}
+        run: bash tools/zsync/publish-guard.sh pc
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: 10.0.x
