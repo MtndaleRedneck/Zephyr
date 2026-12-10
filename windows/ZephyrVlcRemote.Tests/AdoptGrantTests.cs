@@ -174,10 +174,12 @@ public class AdoptGrantTests
         AdoptGrant.Serve(phone, () => "pw-1", "req-1", t0, () => saves.Add(true));
         // The retry window expires without an ack; the spend's persist then fails. Memory
         // must keep the SERVED record - the disk still holds it, and "never served" in
-        // memory would hand the password out again under a fresh grant (round-7 N2).
-        Assert.Throws<InvalidOperationException>(() =>
-            AdoptGrant.Serve(phone, () => "pw-1", "req-2", t0.AddMinutes(10),
-                () => throw new InvalidOperationException("disk full")));
+        // memory would hand the password out again under a fresh grant (round-7 N2). The
+        // failure is reported, not thrown: the route turns it into a 503 (E4).
+        var r = AdoptGrant.Serve(phone, () => "pw-1", "req-2", t0.AddMinutes(10),
+            () => throw new InvalidOperationException("disk full"));
+        Assert.True(r.Failed);
+        Assert.False(r.Served);
         Assert.False(phone.AdoptSpent);
         Assert.Equal("req-1", phone.AdoptRequestId);
         Assert.Equal(t0, phone.AdoptServedAtUtc);
@@ -189,8 +191,9 @@ public class AdoptGrantTests
         var (phone, saves) = FreshPhone();
         var t0 = DateTime.UtcNow;
         AdoptGrant.Serve(phone, () => "pw-1", "req-1", t0, () => saves.Add(true));
-        Assert.Throws<InvalidOperationException>(() =>
-            AdoptGrant.Ack(phone, "req-1", () => throw new InvalidOperationException("disk full")));
+        var r = AdoptGrant.Ack(phone, "req-1", () => throw new InvalidOperationException("disk full"));
+        Assert.True(r.Failed);
+        Assert.False(r.Acked);
         Assert.False(phone.AdoptSpent);
         Assert.Equal("req-1", phone.AdoptRequestId);
         Assert.Equal(t0, phone.AdoptServedAtUtc);
