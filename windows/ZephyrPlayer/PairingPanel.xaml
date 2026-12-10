@@ -40,8 +40,6 @@
                         <Button x:Name="CancelCodeButton" Grid.Column="1" Content="Cancel" FontSize="12" Padding="10,5" Click="OnCancelCode" AutomationProperties.AutomationId="CancelCodeButton"/>
                     </Grid>
                     <TextBlock Text="Enter this code in the Zephyr app on your phone. Works once, for 10 minutes." Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                    <TextBlock x:Name="ExpiresText" Text="" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,6,0,0"/>
-                    <TextBlock x:Name="ThisPcText" Text="" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,2,0,0"/>
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -61,11 +59,7 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}" FontSize="14" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
-                                        <TextBlock Text="{Binding Paired}" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
-                                    </StackPanel>
+                                    <TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="{StaticResource TextBrush}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button Content="New code" FontSize="12" Padding="10,5" Margin="0,0,8,0" Visibility="{Binding NewCodeVisibility}"
                                                 Tag="{Binding Token}" Click="OnNewCodeForPhone" AutomationProperties.AutomationId="{Binding NewCodeId}" AutomationProperties.Name="{Binding NewCodeName}"/>
