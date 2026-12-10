@@ -144,6 +144,16 @@ def row_for(key, rows):
     if len(m) != 1: sys.exit(f"'{key}' matches {len(m)} files: {[r['key'] for r in m][:6]}. Use the full key from check.")
     return m[0]
 
+
+def row_touched(r, touched, side=None):
+    """Exact line-safe match: a touched path must equal the shared file's full
+    repo-relative path on the released side (or on either side when --side is
+    not given). No substring or suffix matching."""
+    paths = [f"{r['bm_root']}/{r['rel']}", f"{r['zp_root']}/{r['rel']}"]
+    if side == "bm": paths = paths[:1]
+    elif side == "zp": paths = paths[1:]
+    return any(t == p or t == "./" + p for t in touched for p in paths)
+
 def cmd_check(a):
     bm, zp = roots(a); log = read_log(logpath(a)); rows = analyse(bm, zp, log, infer=a.infer)
     diff = [r for r in rows if r["status"] != "same"]
@@ -156,13 +166,13 @@ def cmd_check(a):
         # Release mode: hard check, but ONLY over the shared files this candidate touches
         # in the released target's maps. Old drift elsewhere never blocks an unrelated fix.
         # Documented intentional differences (policy class diverged/never, SYNC-LOG pins) pass.
-        touched = set(open(a.touched).read().split()) if a.touched else set()
+        touched = set(l.strip() for l in open(a.touched).read().splitlines() if l.strip()) if a.touched else set()
         maps = set(a.maps.split(",")) if a.maps else None
         bad = [r for r in rows
                if (maps is None or r["label"] in maps)
                and r["cls"] not in ("never", "diverged")
                and r["status"] not in ("same", "PINNED")
-               and any(t.endswith(r["rel"]) for t in touched)]
+               and row_touched(r, touched, a.side)]
         for r in bad:
             print(f"::error title=zsync release::{r['key']} differs from the other app ({r['status']}). Copy it across and mark, or pin it with --pin and a note.")
         if bad:
@@ -172,10 +182,10 @@ def cmd_check(a):
         return
     if a.ci:
         print(counts(rows) + f" | only-BM {len(bo)} | only-ZP {len(zo)}")
-        touched = set(open(a.touched).read().split()) if a.touched else set()
+        touched = set(l.strip() for l in open(a.touched).read().splitlines() if l.strip()) if a.touched else set()
         for r in rows:
             if r["status"] == "CONFLICT": print(f"::warning title=zsync conflict::{r['key']} changed on both sides since last sync. Pick hunks by hand.")
-            elif r["status"] != "same" and r["cls"] != "never" and any(t.endswith(r["rel"]) for t in touched):
+            elif r["status"] != "same" and r["cls"] != "never" and row_touched(r, touched, a.side):
                 print(f"::warning title=zsync::{r['key']} changed in this change and now differs from the other app ({r['status']}). Run zsync check, then copy or pin.")
         return  # warn only: always exit 0
     print(counts(rows) + f" | only-BM {len(bo)} | only-ZP {len(zo)}")
@@ -294,7 +304,7 @@ def cmd_summary(a):
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--bm"); ap.add_argument("--zp"); ap.add_argument("--log")
 sp = ap.add_subparsers(dest="cmd", required=True)
-c = sp.add_parser("check"); c.add_argument("--all", action="store_true"); c.add_argument("--csv", action="store_true"); c.add_argument("--ci", action="store_true"); c.add_argument("--release", action="store_true", help="hard check over only the touched shared files; exit 1 unless each is in step or a documented difference"); c.add_argument("--maps", help="with --release: only these map labels, e.g. android,android-test or pc,pc-test (the released target's scope)"); c.add_argument("--touched"); c.add_argument("--infer", action="store_true", help="infer common ancestor from git history"); c.set_defaults(f=cmd_check)
+c = sp.add_parser("check"); c.add_argument("--all", action="store_true"); c.add_argument("--csv", action="store_true"); c.add_argument("--ci", action="store_true"); c.add_argument("--release", action="store_true", help="hard check over only the touched shared files; exit 1 unless each is in step or a documented difference"); c.add_argument("--maps", help="with --release: only these map labels, e.g. android,android-test or pc,pc-test (the released target's scope)"); c.add_argument("--touched"); c.add_argument("--side", choices=["bm", "zp"], help="with --touched: exact-match touched paths against this repo side only"); c.add_argument("--infer", action="store_true", help="infer common ancestor from git history"); c.set_defaults(f=cmd_check)
 c = sp.add_parser("baseline"); c.add_argument("--write", action="store_true"); c.set_defaults(f=cmd_baseline)
 c = sp.add_parser("copy"); c.add_argument("file"); c.add_argument("--hunks"); c.add_argument("--apply", action="store_true"); c.add_argument("--note"); c.add_argument("--direction", choices=["bm->zp", "zp->bm"]); c.add_argument("--force", action="store_true"); c.set_defaults(f=cmd_copy)
 c = sp.add_parser("mark"); c.add_argument("file"); c.add_argument("--note", required=True); c.add_argument("--pin", action="store_true"); c.set_defaults(f=cmd_mark)

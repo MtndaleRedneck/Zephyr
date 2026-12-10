@@ -64,14 +64,14 @@ jobs:
         run: |
           set -euo pipefail
           gate="$GATE_RESULT"; mode="$MODE"; target="$TARGET"; tag="$TAG"
-          prefix_ok=no
-          case "$target:$tag" in
-            app:zephyr-android-v*) prefix_ok=yes ;;
-            pc:vlc-remote-v*)      prefix_ok=yes ;;
+          tag_ok=no
+          case "$target" in
+            app) printf '%s' "$tag" | grep -Eq '^zephyr-android-v[0-9]+\.[0-9]+\.[0-9]+$' && tag_ok=yes ;;
+            pc)  printf '%s' "$tag" | grep -Eq '^vlc-remote-v[0-9]+\.[0-9]+\.[0-9]+$' && tag_ok=yes ;;
           esac
-          echo "publish condition components: gate=$gate mode=$mode target=$target tag-prefix-ok=$prefix_ok"
+          echo "publish condition components: gate=$gate mode=$mode target=$target tag-syntax-ok=$tag_ok"
           would_publish=no
-          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$prefix_ok" = yes ]; then would_publish=yes; fi
+          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$tag_ok" = yes ]; then would_publish=yes; fi
           echo "publication decision: $would_publish"
           if [ "$mode" = release ] && [ "$would_publish" != yes ]; then
             echo "REFUSED: release dispatch does not satisfy the publish condition" >&2
@@ -121,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s release-notes-app.md
-          gh release create "${{ inputs.tag }}" "$APK" --title "${{ inputs.tag }}" --notes-file release-notes-app.md --latest=false
+          gh release create "$TAG" "$APK" --title "$TAG" --notes-file release-notes-app.md --latest=false --target "$GITHUB_SHA"
 
   publish-pc:
     if: needs.zsync-gate.result == 'success' && inputs.mode == 'release' && inputs.target == 'pc' && startsWith(inputs.tag, 'vlc-remote-v')
@@ -165,4 +165,4 @@ jobs:
           if (-not (Test-Path release-notes-pc.md)) { throw 'release-notes-pc.md missing' }
           $f = @(Get-ChildItem "windows/ZephyrVlcRemote/Output/ZephyrVLCRemote-PC-*.exe")
           if ($f.Count -ne 1) { throw "expected one helper installer, found $($f.Count)" }
-          gh release create "${{ inputs.tag }}" $f[0].FullName --title "${{ inputs.tag }}" --notes-file release-notes-pc.md --latest=false
+          gh release create "$env:TAG" $f[0].FullName --title "$env:TAG" --notes-file release-notes-pc.md --latest=false --target "$env:GITHUB_SHA"
