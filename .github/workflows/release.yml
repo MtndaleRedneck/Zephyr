@@ -75,11 +75,11 @@ jobs:
           notes_ok=no; [ -s "$notes" ] && notes_ok=yes
           tag_state=unknown
           if [ "$tag_ok" = yes ]; then
-            tout=$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null); trc=$?
+            trc=0; tout=$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null) || trc=$?
             # Only rc=0 with no matching ref is a definitive absence; every other rc is an
             # inconclusive lookup and fails closed. Peeled ^{} lines never decide the SHA.
             if [ $trc -ne 0 ]; then echo "REFUSED: could not verify tag state on the remote (lookup rc=$trc) - failing closed" >&2; exit 1; fi
-            tsha=$(printf '%s' "$tout" | grep -v '\^{}' | awk 'NR==1{print $1}')
+            tsha=$(printf '%s\n' "$tout" | awk '$0 !~ /\^\{\}/ { print $1; exit }')
             if [ -z "$tsha" ]; then tag_state=free
             elif [ "$tsha" = "$GATED_SHA" ]; then tag_state=retry
             else tag_state=taken; fi
@@ -142,12 +142,12 @@ jobs:
           # matching ref means the tag is definitively absent; any other rc is an inconclusive
           # lookup and refuses publication. A tag already AT the gated commit is a same-SHA
           # retry: proceed without deleting or overwriting anything.
-          tout=$(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null); trc=$?
+          trc=0; tout=$(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null) || trc=$?
           if [ $trc -ne 0 ]; then
             echo "REFUSED: could not verify tag state on the remote (lookup rc=$trc) - failing closed" >&2
             exit 1
           fi
-          tsha=$(printf '%s' "$tout" | grep -v '\^{}' | awk 'NR==1{print $1}')
+          tsha=$(printf '%s\n' "$tout" | awk '$0 !~ /\^\{\}/ { print $1; exit }')
           if [ -z "$tsha" ]; then
             git tag "$TAG" "$GITHUB_SHA"
             git push origin "refs/tags/$TAG:refs/tags/$TAG"
