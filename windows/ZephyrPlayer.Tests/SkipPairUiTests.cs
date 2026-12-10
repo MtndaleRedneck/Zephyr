@@ -130,7 +130,7 @@ namespace ZephyrPlayer.Tests
                 var mutedShape = ((System.Windows.Shapes.Path)window.FindName("VolumeGlyph")!).Data.ToString();
                 window.SetMuteTied(false);
                 Assert.NotEqual(mutedShape, ((System.Windows.Shapes.Path)window.FindName("VolumeGlyph")!).Data.ToString());
-                // Midnight Slate: one centered fixed-width pill in both modes, width from the real
+                // Redesign: one centered pill in both modes, width from the real
                 // resize path (fullscreen here maximizes onto the runner's primary screen).
                 Assert.Equal(MainWindow.BarWidth(window.ActualWidth), window.ControlBar.Width);
                 Assert.Equal(HorizontalAlignment.Center,window.ControlBar.HorizontalAlignment);
@@ -207,14 +207,13 @@ namespace ZephyrPlayer.Tests
                         if (previous.HasValue) Assert.True(previous.Value.Right <= rect.Left + 0.5, name + " overlaps its left neighbor");
                         previous = rect;
                     }
-                    Assert.Equal(Visibility.Visible, ((TextBlock)w.FindName("TotalText")!).Visibility);
+                    // Small badge numbers: each skip's badge stays inside its own button.
                     foreach (var side in new[] { "Back", "Forward" })
                     {
-                        var ring = (FrameworkElement)((System.Windows.Shapes.Path)w.FindName("Skip" + side + "Ring")!).Parent;
-                        var text = (TextBlock)w.FindName("Skip" + side + "Label")!;
-                        var rc = ring.TransformToAncestor(bar).Transform(new Point(ring.ActualWidth/2, ring.ActualHeight/2));
-                        var tc = text.TransformToAncestor(bar).Transform(new Point(text.ActualWidth/2, text.ActualHeight/2));
-                        Assert.True(Math.Abs(rc.X-tc.X)<0.5 && Math.Abs(rc.Y-tc.Y)<0.5, "Primary label not centered within ring");
+                        var button = (FrameworkElement)w.FindName("Skip" + side + "Button")!;
+                        var badge = (TextBlock)w.FindName("Skip" + side + "Label")!;
+                        var br = badge.TransformToAncestor(button).TransformBounds(new Rect(0, 0, badge.ActualWidth, badge.ActualHeight));
+                        Assert.True(br.Left >= -0.5 && br.Top >= -0.5 && br.Right <= button.ActualWidth + 0.5 && br.Bottom <= button.ActualHeight + 0.5, "Skip badge escapes its button");
                     }
                     Assert.Equal("10s", ((TextBlock)w.FindName("SkipBackLabel")!).Text);
                     Assert.Equal("10s", ((TextBlock)w.FindName("SkipForwardLabel")!).Text);
@@ -226,7 +225,7 @@ namespace ZephyrPlayer.Tests
         }
 
         [Theory]
-        [InlineData(700)]   // below the 780 cap: compact level, then uniform scale - still nothing hides
+        [InlineData(700)]   // below the 880 cap: compact level, then uniform scale - still nothing hides
         [InlineData(1024)]
         [InlineData(1920)]
         public void WorstCase_Controls_Visible_Ordered_NoOverlap(int width)
@@ -267,7 +266,6 @@ namespace ZephyrPlayer.Tests
                     // State readouts never reflow away.
                     Assert.Equal(Visibility.Visible, ((TextBlock)w.FindName("SpeedLabel")!).Visibility);
                     Assert.Equal(Visibility.Visible, ((TextBlock)w.FindName("SleepLabel")!).Visibility);
-                    Assert.Equal(Visibility.Visible, ((TextBlock)w.FindName("TotalText")!).Visibility);
                 }
                 finally { w.Close(); }
             });

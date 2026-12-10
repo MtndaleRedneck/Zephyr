@@ -16,6 +16,10 @@ on:
         description: 'Run the published 2.0.2 to candidate migration smoke (needs an explicit go)'
         type: boolean
         default: false
+      narrow_capture:
+        description: 'Render narrow-window (480px) Home and playing-bar captures and skip the standard capture sections'
+        type: boolean
+        default: false
 
 # Windows player: build, tests, real-VLC proof, installer, desktop captures.
 # Runs only when Windows-side files change.
@@ -410,7 +414,8 @@ jobs:
         # poll-close of the first-run Settings window adds seconds per leg.
         timeout-minutes: 10
         shell: pwsh
-        run: scripts/pc_desktop_capture.ps1
+        run: |
+          if ('${{ inputs.narrow_capture }}' -eq 'true') { scripts/pc_desktop_capture.ps1 -Narrow } else { scripts/pc_desktop_capture.ps1 }
       - name: Install + update continuity smoke (real installer)
         if: always()
         timeout-minutes: 8
@@ -451,9 +456,17 @@ jobs:
           # runner is elevated, so the same code path the explained first-run
           # elevation takes just runs without the prompt) and verify its shape.
           $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-          $fw = Start-Process $installed -ArgumentList '--install-firewall',$sid -PassThru -Wait -WindowStyle Hidden
+          # A capture step that died before its own cleanup leaves the capture-out exe's
+          # exe-scoped rules behind; the app's create-only setup then reports them as
+          # Mismatch and exits 2 (run 48238540827). Drop journaled leftovers first -
+          # the same call the capture script makes when it completes.
+          . ./scripts/zephyr_fw_assert.ps1; Remove-ZJournaledRules 'ZephyrPlayer'
+          $fwErr = Join-Path $env:RUNNER_TEMP 'install-firewall.err'; $fwOut = Join-Path $env:RUNNER_TEMP 'install-firewall.out'
+          $fw = Start-Process $installed -ArgumentList '--install-firewall',$sid -PassThru -Wait -WindowStyle Hidden -RedirectStandardError $fwErr -RedirectStandardOutput $fwOut
           if ($fw.ExitCode -ne 0) {
             Write-Host "passed SID: $sid"
+            Write-Host "--- install-firewall stdout ---"; Get-Content $fwOut -ErrorAction SilentlyContinue
+            Write-Host "--- install-firewall stderr ---"; Get-Content $fwErr -ErrorAction SilentlyContinue
             $aclAll = netsh http show urlacl | Out-String
             $block = ($aclAll -split "\r?\n\r?\n" | Where-Object { $_ -match ':47824/' } | Select-Object -First 1)
             Write-Host "47824 reservation after setup:"; Write-Host $block
