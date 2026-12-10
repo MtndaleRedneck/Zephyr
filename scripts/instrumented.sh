@@ -43,6 +43,7 @@ com.bingemote.LegacyRepairAfterMigrationTest
 com.bingemote.NoticeTokenResetTest
 com.zephyr.remote.StreamServerAndroidTest
 com.zephyr.remote.StreamServiceRefusalAndroidTest
+com.zephyr.remote.StreamServiceCardDropTest
 com.bingemote.SeekGestureTest
 com.bingemote.CancelGestureTest
 com.bingemote.MouseCadenceTest
