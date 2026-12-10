@@ -1,3 +1,7 @@
+## Zephyr VLC Remote 1.7.1
+
+- Confirmation pop-ups now match the app, with rounded buttons and sizing that fits.
+
 ## Zephyr 1.13.4
 
 **Fixed**
