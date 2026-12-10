@@ -79,7 +79,8 @@ namespace ZephyrPlayer.Tests
                         var texts = crumbs.Items.OfType<TextBlock>().Select(x => x.Text).Concat(crumbs.Items.OfType<Button>().Select(x => x.Content is TextBlock tb ? tb.Text : (string)x.Content)).ToList(); // crumb text: last segment is a trimming TextBlock since the ellipsis cap
                         Assert.Contains("Videos", texts);
                         Assert.Contains("TestUser", texts);
-                        Assert.Equal(lib, crumbs.ToolTip as string);
+                        // Design-language path rule: no full-path reveal, not even as a tooltip.
+                        Assert.Null(crumbs.ToolTip);
                         // One phone pill, no duplicate "Pair phones".
                         Assert.Null(w.FindName("PairButton"));
                         Assert.NotNull(w.FindName("PhoneCard"));

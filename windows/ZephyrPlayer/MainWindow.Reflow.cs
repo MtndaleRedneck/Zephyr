@@ -3,10 +3,10 @@ using System.Windows;
 
 namespace ZephyrPlayer
 {
-    /// <summary>Midnight Slate reflow, measured against the real content: level 0 (full volume track and
+    /// <summary>Bar reflow, measured against the real content: level 0 (full volume track and
     /// spacing) is kept only while the three groups actually fit side by side; level 1 (compact: shorter
-    /// volume track, tighter play margins) is measured the same way. Below compact fit the row's DownOnly
-    /// viewbox scales it uniformly. Every control and readout stays visible at every width. The play
+    /// volume track, tighter play margins) is measured the same way. Every control and readout stays
+    /// visible at every width the bar takes (480-880). The play
     /// cluster stays exactly centered: the side groups are overlay-aligned to the bar's edges, not
     /// column-bound.</summary>
     public partial class MainWindow
@@ -57,8 +57,12 @@ namespace ZephyrPlayer
                 }
                 _reflowLevel = level;
                 // Wider than the content: the groups sit flush and the cluster centers. Narrower
-                // window than the content: the viewbox scales the whole row down as one.
+                // than the content: the whole row downscales uniformly about its center (the
+                // long-standing rule that nothing ever hides or overlaps, kept without a Viewbox).
                 ControlsRow.Width = Math.Max(inner, needed);
+                ControlsRow.LayoutTransform = needed > inner
+                    ? new System.Windows.Media.ScaleTransform(inner / needed, inner / needed)
+                    : System.Windows.Media.Transform.Identity;
             }
             finally { _reflowing = false; }
         }
