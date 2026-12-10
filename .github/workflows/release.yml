@@ -55,6 +55,7 @@ jobs:
     needs: [zsync-gate]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Evaluate the exact publish condition (read-only)
         env:
           GATE_RESULT: ${{ needs.zsync-gate.result }}
@@ -69,9 +70,13 @@ jobs:
             app) printf '%s' "$tag" | grep -Eq '^zephyr-android-v[0-9]+\.[0-9]+\.[0-9]+$' && tag_ok=yes ;;
             pc)  printf '%s' "$tag" | grep -Eq '^vlc-remote-v[0-9]+\.[0-9]+\.[0-9]+$' && tag_ok=yes ;;
           esac
-          echo "publish condition components: gate=$gate mode=$mode target=$target tag-syntax-ok=$tag_ok"
+          notes="release-notes-$target.md"
+          notes_ok=no; [ -s "$notes" ] && notes_ok=yes
+          tag_free=yes
+          if [ "$tag_ok" = yes ] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then tag_free=no; fi
+          echo "publish condition components: gate=$gate mode=$mode target=$target tag-syntax-ok=$tag_ok tag-free=$tag_free notes-file=$notes present=$notes_ok"
           would_publish=no
-          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$tag_ok" = yes ]; then would_publish=yes; fi
+          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$tag_ok" = yes ] && [ "$tag_free" = yes ] && [ "$notes_ok" = yes ]; then would_publish=yes; fi
           echo "publication decision: $would_publish"
           if [ "$mode" = release ] && [ "$would_publish" != yes ]; then
             echo "REFUSED: release dispatch does not satisfy the publish condition" >&2

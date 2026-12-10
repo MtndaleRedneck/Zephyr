@@ -23,12 +23,23 @@ case "$job" in
 esac
 tag_ok=no;  [ -n "$tag" ] && printf '%s' "$tag" | grep -Eq "$re" && tag_ok=yes
 notes_ok=no; [ -s "$notes" ] && notes_ok=yes
-echo "publish guard: gate=$gate mode=$mode target=$target job=$job tag-syntax-ok=$tag_ok notes-file=$notes present=$notes_ok"
+# The tag must not already exist on the remote: a pre-existing tag could point at a
+# different commit than the one this run checked out, built and gated.
+tag_free=no
+if [ "$tag_ok" = yes ]; then
+  if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+    tag_free=no
+  else
+    tag_free=yes
+  fi
+fi
+echo "publish guard: gate=$gate mode=$mode target=$target job=$job tag-syntax-ok=$tag_ok tag-free=$tag_free notes-file=$notes present=$notes_ok"
 fail=0
 if [ "$gate" != "success" ]; then echo "REFUSED: zsync gate did not succeed ($gate)"; fail=1; fi
 if [ "$mode" != "release" ]; then echo "REFUSED: not a release dispatch (mode=$mode)"; fail=1; fi
 if [ "$target" != "$job" ]; then echo "REFUSED: target '$target' does not match job '$job'"; fail=1; fi
 if [ "$tag_ok" != "yes" ]; then echo "REFUSED: tag is not valid $job release-tag syntax"; fail=1; fi
 if [ "$notes_ok" != "yes" ]; then echo "REFUSED: $notes missing or empty at this ref - add the notes for this version before releasing"; fail=1; fi
+if [ "$tag_free" != "yes" ]; then echo "REFUSED: tag already exists on the remote - refusing to bind a release to a pre-existing ref"; fail=1; fi
 if [ "$fail" != "0" ]; then exit 1; fi
 echo "publish guard: all conditions hold; publication may proceed"
