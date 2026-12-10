@@ -42,7 +42,7 @@ function Safe-Body($body) {
 function Show-Log([string]$path, [int]$tail) {
     if (-not (Test-Path $path)) { return }
     $lines = @(if ($tail -gt 0) { Get-Content $path -Tail $tail } else { Get-Content $path })
-    $cats = [ordered]@{ 'started' = 'Started\.'; 'wrong-code' = 'Wrong pairing code entered'; 'locked' = 'Pairing locked'; 'code-created' = 'Pairing code created for'; 'firewall-preflight' = 'needs its own firewall setup first'; 'listener-not-started' = 'secure listener not started'; 'listener-stopped' = 'secure listener stopped'; 'could-not-listen' = 'Could not start listening'; 'handshake-timeout' = 'handshake timeout'; 'connect-timeout' = 'connect timeout'; 'handshake-failed' = 'handshake failed'; 'different-key' = 'presented a different key'; 'marker-unusable' = 'identity marker not usable' }
+    $cats = [ordered]@{ 'started' = 'Started\.'; 'wrong-code' = 'Wrong pairing code entered'; 'locked' = 'Pairing locked'; 'code-created' = 'Pairing code created for'; 'firewall-preflight' = 'needs its own firewall setup first'; 'listener-not-started' = 'secure listener not started'; 'listener-stopped' = 'secure listener stopped'; 'could-not-listen' = 'Could not start listening'; 'handshake-timeout' = 'handshake timeout'; 'connect-timeout' = 'connect timeout'; 'handshake-failed' = 'handshake failed'; 'different-key' = 'presented a different key'; 'marker-unusable' = 'identity marker not usable'; 'startup-read-failed' = 'firewall/ACL read failed at startup'; 'setup-attempt' = 'setup: attempt'; 'setup-ended' = 'setup: permission step ended'; 'setup-not-verified' = 'setup: not verified'; 'setup-refused' = 'setup: Windows refused' }
     $out = foreach ($k in $cats.Keys) { "$k=$(@($lines | Where-Object { $_ -match $cats[$k] }).Count)" }
     Write-Host "helper.log: $($lines.Count) lines read; known-message counts: $($out -join ', '); line text withheld from the public log"
 }
@@ -138,6 +138,14 @@ function Wait-HelperListening([int]$pidToServe, [string]$what) {
     netsh advfirewall firewall show rule name="Zephyr VLC Remote" verbose | Select-String -Pattern 'Rule Name|Enabled|Direction|Profiles|Action|Protocol|LocalPort|RemoteIP|Program'
     $logf = Join-Path $env:LOCALAPPDATA 'Zephyr VLC Remote\helper.log'
     if (Test-Path $logf) { Write-Host "== helper.log tail =="; Show-Log $logf 60 }
+    # DIAG (tmp branch only): allowlisted startup/listener state. Booleans, counts and
+    # fixed category names only - no window titles, no log text, no paths, no identifiers.
+    try {
+        $proc = Get-Process -Id $pidToServe -ErrorAction Stop
+        Write-Host ("diag helper-alive=1 responding=" + $(if ($proc.Responding) { 1 } else { 0 }) + " mainwindow=" + $(if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { 1 } else { 0 }) + " threads=" + $proc.Threads.Count)
+    } catch { Write-Host "diag helper-alive=0" }
+    $ss = netsh http show servicestate | Out-String
+    Write-Host ("diag httpsys-8493-registered=" + $(if ($ss -match ':8493') { 1 } else { 0 }))
     throw $what
 }
 
