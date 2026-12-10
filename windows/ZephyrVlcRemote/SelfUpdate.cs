@@ -13,11 +13,17 @@ internal static class SelfUpdate
 {
     private static readonly HttpClient Http = new();
 
+    /// <summary>Live download facts for the window: bytes so far, total when the server
+    /// says it, and the average speed since the download started.</summary>
+    internal readonly record struct DownloadProgress(long Got, long Total, double BytesPerSec);
+
     /// <summary>Fetch the installer to the temp folder and verify its SHA-256 when the
     /// release published one. Returns the local path; throws on any failure. A download that
     /// stalls for 60 seconds is canceled so the button never sits on "Downloading..." forever.
-    /// Slow connections may take as long as they need: only silence counts.</summary>
-    public static async Task<string> Download(string version, string exeUrl, string? sha256, IProgress<int>? progress = null)
+    /// Slow connections may take as long as they need: only silence counts. The watchdog's
+    /// updating marker stays fresh for the whole download, so a long download followed by
+    /// the install never looks like two separate gaps to the watchdog.</summary>
+    public static async Task<string> Download(string version, string exeUrl, string? sha256, IProgress<DownloadProgress>? progress = null)
     {
         // Round-5: no verified checksum, no execute - an undigested release asset is
         // refused outright instead of being run unverified.
@@ -26,12 +32,25 @@ internal static class SelfUpdate
         return await DownloadCore(version, exeUrl, sha256, progress);
     }
 
-    private static async Task<string> DownloadCore(string version, string exeUrl, string? sha256, IProgress<int>? progress = null)
+    private static async Task<string> DownloadCore(string version, string exeUrl, string? sha256, IProgress<DownloadProgress>? progress = null)
     {
         using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var watch = Stopwatch.StartNew();
         Program.Log("Update " + version + ": download started.");
         var current = exeUrl;
+        var markerWritten = false;
+        var downloaded = false;
+        void RefreshMarker()
+        {
+            try { File.WriteAllText(Program.UpdatingMarkerPath, DateTime.UtcNow.ToString("O")); markerWritten = true; } catch { }
+        }
+        try
+        {
+        // The download can run many minutes on a slow connection; the marker tells the
+        // watchdog an update is in progress from the first byte, not only from the
+        // installer's start.
+        RefreshMarker();
+        var lastMarkerRefresh = watch.Elapsed;
         for (var hops = 0; ; hops++)
         {
             var host = new Uri(current).Host;
@@ -68,7 +87,13 @@ internal static class SelfUpdate
                     // Every arrived chunk proves the download is alive: the 60 seconds only
                     // ever count silence.
                     stall.CancelAfter(TimeSpan.FromSeconds(60));
-                    if (total > 0) progress?.Report((int)(got * 100 / total));
+                    if (watch.Elapsed - lastMarkerRefresh > TimeSpan.FromSeconds(30))
+                    {
+                        RefreshMarker();
+                        lastMarkerRefresh = watch.Elapsed;
+                    }
+                    var secs = Math.Max(watch.Elapsed.TotalSeconds, 0.001);
+                    progress?.Report(new DownloadProgress(got, total, got / secs));
                 }
             }
             Program.Log("Update " + version + ": downloaded " + (new FileInfo(dest).Length / 1024 / 1024) + " MB in " + (int)watch.Elapsed.TotalSeconds + " s.");
@@ -85,9 +110,24 @@ internal static class SelfUpdate
                 }
             }
             Program.Log("Update " + version + ": checksum verified in " + (int)hashWatch.Elapsed.TotalSeconds + " s.");
+            downloaded = true;
             return dest;
         }
+        }
+        finally
+        {
+            // A download that never reached the installer must not leave a fresh marker behind:
+            // no install is running, so the watchdog owes this app its normal attention. A
+            // finished download hands the marker to LaunchAndQuit, which writes it again.
+            if (markerWritten && !downloaded)
+                try { File.Delete(Program.UpdatingMarkerPath); } catch { }
+        }
     }
+
+    /// <summary>"850 KB/s" or "2.4 MB/s".</summary>
+    internal static string FormatSpeed(double bytesPerSec) =>
+        bytesPerSec >= 1048576.0 ? (bytesPerSec / 1048576.0).ToString("0.0") + " MB/s"
+        : Math.Max(bytesPerSec / 1024.0, 1).ToString("0") + " KB/s";
 
     /// <summary>Open the downloaded installer (it asks Windows for permission once) and
     /// quit so it can replace the running exe.</summary>

@@ -1234,7 +1234,26 @@ internal sealed class HelperWindow : Form
         _checkUpdates.Enabled = false;
         _updatesResult.Text = "Downloading version " + u.Value.Version + ": 0%";
         var upd = u.Value;
-        var progress = new Progress<int>(p => _updatesResult.Text = "Downloading update: " + p + "%");
+        // Live numbers, never a bare percent: at a slow speed a percent creeps so slowly the
+        // line looks frozen, while megabytes, speed and a time guess always move.
+        var progress = new Progress<SelfUpdate.DownloadProgress>(dp =>
+        {
+            var gotMb = (dp.Got / 1048576.0).ToString("0.0");
+            if (dp.Total > 0)
+            {
+                var totalMb = (dp.Total / 1048576.0).ToString("0.0");
+                var left = dp.BytesPerSec > 0 ? TimeSpan.FromSeconds((dp.Total - dp.Got) / dp.BytesPerSec) : TimeSpan.Zero;
+                var eta = dp.BytesPerSec > 0
+                    ? (left.TotalMinutes >= 1.5 ? ", about " + (int)Math.Ceiling(left.TotalMinutes) + " min left" : ", about " + Math.Max((int)Math.Ceiling(left.TotalSeconds), 1) + " s left")
+                    : "";
+                var pct = (int)Math.Min(100, dp.Got * 100 / dp.Total);
+                _updatesResult.Text = "Downloading update: " + pct + "% (" + gotMb + " of " + totalMb + " MB) - " + SelfUpdate.FormatSpeed(dp.BytesPerSec) + eta;
+            }
+            else
+            {
+                _updatesResult.Text = "Downloading update: " + gotMb + " MB - " + SelfUpdate.FormatSpeed(dp.BytesPerSec);
+            }
+        });
         Task.Run(async () =>
         {
             try
