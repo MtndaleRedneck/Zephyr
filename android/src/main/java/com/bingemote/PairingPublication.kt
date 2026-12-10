@@ -30,8 +30,8 @@ internal object PairingPublication {
     /** The pairing mutation generation: bumped by EVERY publish (every outermost writer-section exit, whatever the
      *  save's outcome) and by every poison invalidate. A plain volatile read: storage-free and lock-free, safe on Main.
      *  A tap captures it and the IO action re-checks after its locked snapshot: a change means the snapshot may belong
-     *  to a different pairing than the tap, so the action drops instead of retargeting. Same role as BingeMote's
-     *  pairingMutationGeneration, on this app's publication idiom. */
+     *  to a different pairing than the tap, so the action drops instead of retargeting. Same role as the sibling
+     *  app's pairingMutationGeneration, on this app's publication idiom. */
     @Volatile internal var version = 0L; private set
     private var depth = 0
     /** Guards published and epoch only. Held for a compare-and-set, never across a load, so nothing waits on storage under it. */

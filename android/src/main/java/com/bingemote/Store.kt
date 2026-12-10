@@ -348,7 +348,7 @@ class Store internal constructor(
     /** ONE locked capture of the pairing status (helper token present? VLC password present?) AND the pairing
      *  generation of the SAME state: two separate getter reads could mix one pairing's token with another's
      *  password. Uses the SAME property getters with their existing fallback/blank/broken semantics - only the
-     *  atomicity and the generation are added. Same role as BingeMote's pairingStatusWithGeneration, on this
+     *  atomicity and the generation are added. Same role as the sibling app's pairingStatusWithGeneration, on this
      *  app's writer-lock idiom. */
     fun pairingStatusWithGeneration(): Triple<Boolean, Boolean, Long> =
         SecurePairSave.underWriteLock { Triple(helperToken.isNotBlank(), vlcPassword.isNotBlank(), PairingPublication.version) }

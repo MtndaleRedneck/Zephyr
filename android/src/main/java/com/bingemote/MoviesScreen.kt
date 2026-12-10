@@ -509,7 +509,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
 
     /** The shown PC listing belongs to the source and pairing it was loaded under: a re-pair
      *  or a source change since makes every shown item the OLD PC's path (same guard as
-     *  BingeMote's Movies tab). */
+     *  the sibling app's Movies tab). */
     fun listingPairingStale(): Boolean {
         val wantZephyr = remote.store.selectedSource == Source.ZEPHYR
         return when {
