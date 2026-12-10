@@ -524,6 +524,7 @@ class MediaControlsService : Service() {
             commandEpoch.incrementAndGet()
         }
         foregroundUp = false
+        com.zephyr.remote.StreamService.controlsForegroundGone() // the stream's minimal card returns while it keeps serving
         stopForeground(STOP_FOREGROUND_REMOVE)
         scope.cancel()
         super.onDestroy()
