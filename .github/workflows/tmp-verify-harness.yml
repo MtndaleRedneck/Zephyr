@@ -12,7 +12,7 @@ name: tmp verify harness (non-publishing)
 # no secrets, holds contents:read only, and its tag inputs are deliberately invalid.
 on:
   push:
-    branches: [tmp-zp-zsync-landing]
+    branches: [tmp-zp-verify-harness]
 permissions:
   contents: read
 jobs:
