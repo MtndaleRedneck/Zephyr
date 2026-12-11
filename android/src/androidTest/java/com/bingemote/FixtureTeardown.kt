@@ -13,6 +13,16 @@ object FixtureTeardown {
      *  left behind. Kept in ZephyrTestSeed, which owns the real save/clear protocol. */
     fun cleanup(ctx: android.content.Context) = ZephyrTestSeed.cleanup(ctx)
 
+    /** Zephyr's configured gate for the plain seed: a Secure helper pairing through the
+     *  real save protocol, pointed at a dead port - Zephyr is configured only with a
+     *  Secure pairing (Store.isConfigured); VLC itself is driven by each class's stub.
+     *  Restores the pre-unification ZephyrTestSeed.seedHelper semantics the ported
+     *  shared seed had dropped (the 4cc34353 instrumented reds: NotificationTapMatrixTest
+     *  x4 and RefinementsUiTest x1 all waited on a card an unconfigured service never posts). */
+    fun seedConfigured(ctx: android.content.Context) {
+        ZephyrTestSeed.seedHelper(Store(ctx), "127.0.0.1", HapticTickTest.deadPort(), "x")
+    }
+
     /** A earlier suite in the same app data may have left Zephyr selected; these VLC fixtures need VLC. */
     fun seedSourcePrefs(editor: android.content.SharedPreferences.Editor): android.content.SharedPreferences.Editor =
         editor.putString("selectedSource", "vlc")
