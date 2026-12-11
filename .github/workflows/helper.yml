@@ -84,4 +84,5 @@ jobs:
           path: |
             shot-*.png
             dialog-*.png
+            dialog-key-*.txt
           retention-days: 1
