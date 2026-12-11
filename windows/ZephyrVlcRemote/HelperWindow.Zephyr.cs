@@ -48,8 +48,8 @@ internal sealed partial class HelperWindow
         try
         {
             if (!ConfirmDialog.Ask(this,
-                    "Remove " + ph.Name + "? It stops controlling this PC right away.",
-                    "Remove")) return;
+                    "Remove " + ph.Name + "?",
+                    "Remove", detail: "It will no longer be able to control this PC.")) return;
             // Generated BEFORE the lock; the removal and the rotation persist as ONE transaction:
             // a refused save rolls both back and nothing changed.
             var newPassword = VlcSetup.GeneratePassword();
@@ -88,8 +88,8 @@ internal sealed partial class HelperWindow
         {
             if (Program.PhonesCount == 0) return;
             if (!ConfirmDialog.Ask(this,
-                    "Remove all phones? They stop controlling this PC right away.",
-                    "Remove all")) return;
+                    "Remove all phones?",
+                    "Remove all", detail: "They will no longer be able to control this PC.")) return;
             var newPassword = VlcSetup.GeneratePassword();
             var (ok, gen) = await Task.Run(() => Program.RemovePhonesAndRotatePersist(all => all, newPassword));
             if (!ok)
