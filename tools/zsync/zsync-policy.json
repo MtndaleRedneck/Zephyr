@@ -61,6 +61,11 @@
    "why": "app id, updater tag prefix, manifest, build, CI and signing never cross"
   },
   {
+   "pattern": "FixtureTeardown",
+   "class": "diverged",
+   "why": "app-specific adapter for the shared fixtures' teardown/seed hooks: Zephyr's adapter republishes the helper tuple, clears the Zephyr pairing and seeds the VLC source selection; BingeMote's forgets the pairing and clears prefs. The shared fixtures are byte-identical; the adapters differ by design."
+  },
+  {
    "pattern": "SetupScreen",
    "class": "diverged",
    "why": "BingeMote's setup flow is newer and deliberately different (one-PC flow, honest-state checks); port last, by hand"
