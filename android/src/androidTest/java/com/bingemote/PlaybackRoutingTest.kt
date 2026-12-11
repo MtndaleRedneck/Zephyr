@@ -6,6 +6,38 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 class PlaybackRoutingTest {
+ @Test fun notificationVolumeUsesFreshSourceAndDropsReplacedTarget() = runBlocking {
+  val old = TlsFakePlayer.server()
+  val replacement = TlsFakePlayer.server()
+  val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+  val store = Store(ctx)
+  val cachedVlc = VlcStatus("playing", "Old VLC", 0, 0, 51, false, emptyList())
+  try {
+   store.selectedSource = Source.VLC
+   ZephyrTestSeed.seed(store, "127.0.0.1", old.port)
+   store.selectedSource = Source.ZEPHYR
+   old.enqueue(MockResponse().setBody("""{"volume":80}"""))
+   old.enqueue(MockResponse().setBody("{}"))
+   assertTrue(MediaControlsPlayback.volumeBy(store, Vlc.VOLUME_STEP, cachedVlc) {})
+   assertEquals("/control/status", old.takeRequest(2, TimeUnit.SECONDS)?.path)
+   val volume = old.takeRequest(2, TimeUnit.SECONDS)!!
+   assertEquals("/control/volume", volume.path)
+   assertEquals(85, org.json.JSONObject(volume.body.readUtf8()).getInt("volume"))
+
+   old.enqueue(MockResponse().setHeadersDelay(2, TimeUnit.SECONDS).setBody("""{"volume":80}"""))
+   val command = async(Dispatchers.IO) { MediaControlsPlayback.volumeBy(store, Vlc.VOLUME_STEP, cachedVlc) { fail("stale status posted") } }
+   assertEquals("/control/status", old.takeRequest(2, TimeUnit.SECONDS)?.path)
+   ZephyrTestSeed.seed(store, "127.0.0.1", replacement.port)
+   assertFalse(command.await())
+   assertNull("no volume write to the previous target", old.takeRequest(1, TimeUnit.SECONDS))
+   assertNull("no redirected write to the replacement", replacement.takeRequest(1, TimeUnit.SECONDS))
+  } finally {
+   store.selectedSource = Source.VLC
+   ZephyrTestSeed.clear(store)
+   old.shutdown()
+   replacement.shutdown()
+  }
+ }
  @Test fun noStatusDoesNotInventSeekOrVolumeAndBackgroundUsesSelectedPlayer() = runBlocking {
   val z=TlsFakePlayer.server(); val v=MockWebServer();v.start()
   val ctx=InstrumentationRegistry.getInstrumentation().targetContext
