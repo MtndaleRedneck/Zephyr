@@ -1,4 +1,4 @@
-// Zephyr VLC Remote: the small Windows companion for the Zephyr Android app.
+// The small Windows companion for the Android app.
 // It listens on the home network for mouse, scroll, zoom and keyboard commands from the
 // paired phone and plays them back with SendInput. See README.md for setup.
 using System.Diagnostics;
@@ -15,7 +15,7 @@ namespace ZephyrVlcRemote;
 
 /// <summary>The helper window: the movies folder and pairing. Sits in the tray; closing it
 /// only hides it. Follows the Windows dark/light mode setting, repainting live when it changes.</summary>
-internal sealed class HelperWindow : Form
+internal sealed partial class HelperWindow : Form
 {
     // The app's palette: dark mode uses the app's colors, light mode their light counterparts.
     internal static readonly Color Orange = Color.FromArgb(249, 124, 2);
@@ -78,13 +78,22 @@ internal sealed class HelperWindow : Form
     private bool _firstRunShown;
     private bool _codeShown;
 
+    // ---- Per-app lifecycle: implemented in each app's HelperWindow.<App>.cs (one-sided,
+    // never gate-checked) so this file stays byte-identical between the two apps. ----
+    partial void AfterConstructed();
+    private partial string? CancelPairCodeCore();
+    private partial bool VlcChangePending();
+    private partial bool AddPhoneRowExtras(Control row, Label name, Control remove, Program.PairedPhone ph, int rowWidth, Font removeFont, Color btnBg, Color text, Color muted, Color card);
+    private partial void IssuePairCode(string pendingName, Program.PairedPhone? replaceFor);
+    private partial Func<Task<string>> CreateDownload(string version, string exeUrl, string sha256, Action<string> setProgressText);
+
     public HelperWindow(bool windowShot = false)
     {
         // Scale every control, font and position with the screen's DPI, or fixed-pixel
         // layouts clip text and buttons on scaled displays.
         AutoScaleMode = AutoScaleMode.Dpi;
         _windowShot = windowShot;
-        Text = "Zephyr VLC Remote";
+        Text = Branding.AppName;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -97,14 +106,14 @@ internal sealed class HelperWindow : Form
         _pairHeader = Header("Pair new phone", margin, y); y += 20 + 12;
         _firstRun = new LinkLabel
         {
-            Text = "Get the Zephyr app on your phone. Connect your phone to the same home network as this PC, then enter a name for the phone and click Pair.",
+            Text = "Get the " + Branding.AppName + " app on your phone. Connect your phone to the same home network as this PC, then enter a name for the phone and click Pair.",
             Font = new Font("Segoe UI", 8f),
             AutoSize = true, Left = margin, Top = y,
             // Wrap inside the content width instead of running past the right margin.
             MaximumSize = new Size(contentW, 0),
             LinkColor = Orange, ActiveLinkColor = Orange, VisitedLinkColor = Orange,
         };
-        _firstRun.Links.Add(8, 10, "https://github.com/MtndaleRedneck/Zephyr/releases/latest");
+        _firstRun.Links.Add(8, Branding.AppName.Length + 4, Branding.GetStartedUrl);
         _firstRun.LinkClicked += (_, e) =>
         {
             try { Process.Start(new ProcessStartInfo((string)e.Link!.LinkData!) { UseShellExecute = true }); } catch { }
@@ -167,7 +176,7 @@ internal sealed class HelperWindow : Form
         y += 28 + 6;
         _codeNote = new Label
         {
-            Text = "Enter this code in the Zephyr app on your phone. Works once.",
+            Text = "Enter this code in the " + Branding.AppName + " app on your phone. Works once.",
             Font = new Font("Segoe UI", 8),
             AutoSize = false, Left = margin, Top = y, Width = contentW,
             Visible = false,
@@ -267,11 +276,11 @@ internal sealed class HelperWindow : Form
         _baseHeight = y;
 
         _menu = new ContextMenuStrip();
-        _menu.Items.Add("Show Zephyr VLC Remote", null, (_, _) => ShowFromTray());
-        _menu.Items.Add("Quit Zephyr VLC Remote", null, (_, _) => Program.QuitOnPurpose());
+        _menu.Items.Add("Show " + Branding.AppName, null, (_, _) => ShowFromTray());
+        _menu.Items.Add("Quit " + Branding.AppName, null, (_, _) => Program.QuitOnPurpose());
         _tray = new NotifyIcon
         {
-            Text = "Zephyr VLC Remote",
+            Text = Branding.AppName,
             Icon = Icon,
             Visible = true,
             ContextMenuStrip = _menu,
@@ -305,8 +314,9 @@ internal sealed class HelperWindow : Form
         RefreshPhones();
         TickStatus(); // sync the code block (hidden until there is a code)
 
-        // The rotation pass is app-owned (VlcRotation.Start in Program.Main): a 15 s timer and
-        // kicks converge an outstanding password change whether or not this window exists.
+        // Per-app lifecycle hook (one app starts its vlcrc-retry timer here; the other's
+        // rotation pass is app-owned, so it has nothing to do).
+        AfterConstructed();
 
         // Every ES_CONTINUOUS hold/release must run on this thread (execution state is
         // per-thread); PowerWake marshals calls from the listener's pool threads here.
@@ -417,18 +427,18 @@ internal sealed class HelperWindow : Form
                     {
                         _lastBlockBalloonMs = nowMs;
                         _balloon = TrayBalloon.InputBlocked;
-                        _tray.BalloonTipTitle = "Zephyr VLC Remote";
+                        _tray.BalloonTipTitle = Branding.AppName;
                         _tray.BalloonTipText = "Input could not be sent. Check whether an administrator window is in front.";
                         _tray.ShowBalloonTip(8000);
 #if BLOCK_NOTICE_HOOK
                         BlockNoticeProbe.Balloons++;
 #endif
                     }
-                    Text = "Zephyr VLC Remote - input could not be sent";
+                    Text = Branding.AppName + " - input could not be sent";
                 }
                 else
                 {
-                    Text = "Zephyr VLC Remote";
+                    Text = Branding.AppName;
                 }
 #if BLOCK_NOTICE_HOOK
                 BlockNoticeProbe.Title = Text;
@@ -530,49 +540,6 @@ internal sealed class HelperWindow : Form
         Close();
     }
 
-    internal void RunStatusTickForShot() => TickStatus();
-
-#if PAIR_CODE_HOOK
-    // CI only (compiled out of shipped builds): drive the REAL production handlers so the
-    // evidence step can assert state, not just that a picture exists.
-    internal void HookRefreshPhones() => RefreshPhones();
-    internal void HookRemovePhone(Program.PairedPhone ph) => RemovePhone(ph);
-    internal void HookRemoveAll() => RemoveAllPhones();
-    internal bool HookRemoving => _removing; // state-shot: the async removal's true completion signal (memory flips before the save inside the transaction)
-    internal void HookStartPairing(string name) { _nameBox.Text = name; StartPairing(); }
-    internal string[] HookTrayMenuItems() => _menu.Items.Cast<ToolStripItem>().Select(i => i.Text ?? "").ToArray();
-    internal bool HookTrayVisible => _tray.Visible;
-    internal void HookCaptureWindow(string path)
-    {
-        ApplyLayout();
-        Application.DoEvents();
-        using (var bmp = new Bitmap(Width, Height))
-        {
-            using (var g = Graphics.FromImage(bmp))
-            {
-                IntPtr hdc = g.GetHdc();
-                bool captured = PrintWindow(Handle, hdc, 2);
-                g.ReleaseHdc(hdc);
-                if (!captured) { g.Clear(BackColor); DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height)); }
-            }
-            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-        }
-    }
-    internal void HookCaptureTrayMenu(string path)
-    {
-        _menu.Show(new Point(60, 60));
-        Application.DoEvents();
-        System.Threading.Thread.Sleep(500);
-        Application.DoEvents();
-        using (var bmp = new Bitmap(_menu.Width, _menu.Height))
-        {
-            _menu.DrawToBitmap(bmp, new Rectangle(0, 0, _menu.Width, _menu.Height));
-            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-        }
-        _menu.Close();
-    }
-#endif
-
     /// <summary>Show or hide the pairing code block (window-visible work).</summary>
     private void TickStatus()
     {
@@ -585,7 +552,7 @@ internal sealed class HelperWindow : Form
             _codeShown = live;
             _codeCaption.Visible = _code.Visible = _cancelPair.Visible = live;
             _codeNote.Visible = live;
-            _codeNote.Text = "Enter this code in the Zephyr app on your phone. Works once, for 10 minutes.";
+            _codeNote.Text = "Enter this code in the " + Branding.AppName + " app on your phone. Works once, for 10 minutes.";
             ApplyLayout();
         }
         UpdateVlcNote();
@@ -594,9 +561,9 @@ internal sealed class HelperWindow : Form
     /// <summary>Cancel drops the code and goes back to step one, keeping the typed name.</summary>
     private void CancelPairing()
     {
-        // Same lock as /pair (see CancelPairCode): a correct code in flight either finishes before
-        // Cancel (the phone is paired) or finds no code after it.
-        var name = HttpServer.CancelPairCode();
+        // The per-app core runs under the same lock as /pair: a correct code in flight either
+        // finishes before Cancel (the phone is paired) or finds no code after it.
+        var name = CancelPairCodeCore();
         if (!string.IsNullOrEmpty(name) && _nameBox.Text.Trim().Length == 0) _nameBox.Text = name;
         Program.Log("Pairing canceled from the window.");
         TickStatus();
@@ -606,7 +573,7 @@ internal sealed class HelperWindow : Form
     private void UpdateVlcNote()
     {
         _vlcNote.ForeColor = IsDarkMode() ? DarkMuted : LightMuted;
-        var shown = VlcSetup.Pending;
+        var shown = VlcChangePending();
         if (shown == _vlcNoteShown && _vlcNote.Visible == shown) return;
         _vlcNoteShown = shown;
         _vlcNote.Visible = shown;
@@ -651,12 +618,11 @@ internal sealed class HelperWindow : Form
             };
             var removeFont = new Font("Segoe UI", 8.5f);
             var removeW = FitWidth("Remove", removeFont, 64);
-            var newCodeW = FitWidth("New code", removeFont, 72);
             var name = new Label
             {
                 Text = ph.Name,
                 AutoEllipsis = true, AutoSize = false,
-                Left = 14, Width = rowWidth - 14 - removeW - 10 - 10 - (ph.LastSeenUtc == null ? newCodeW + 8 : 0),
+                Left = 14, Width = rowWidth - 14 - removeW - 10 - 10,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("Segoe UI", 10.5f),
                 ForeColor = text, BackColor = card,
@@ -671,18 +637,11 @@ internal sealed class HelperWindow : Form
             var phone = ph;
             remove.Click += (_, _) => RemovePhone(phone);
             row.Controls.Add(name);
-            if (ph.LastSeenUtc == null)
-            {
-                var newCode = new ReadableButton
-                {
-                    Text = "New code", Width = newCodeW, Height = 30, Left = rowWidth - removeW - 10 - 8 - newCodeW,
-                    Font = removeFont, BackColor = btnBg, ForeColor = text,
-                };
-                newCode.Click += (_, _) => NewCodeFor(phone);
-                row.Controls.Add(newCode);
-            }
             row.Controls.Add(remove);
-            CenterChildrenVertically(row);
+            // Per-app row extras (a repair note + New code button for an entry the update reset,
+            // or a New code button for an entry that never connected). True = it laid the row out.
+            if (!AddPhoneRowExtras(row, name, remove, phone, rowWidth, removeFont, btnBg, text, muted, card))
+                CenterChildrenVertically(row);
             _phoneList.Controls.Add(row);
         }
         _removeAllShown = Program.PhonesCount > 0;
@@ -693,122 +652,10 @@ internal sealed class HelperWindow : Form
         ApplyLayout();
     }
 
-    private bool _removing; // one removal operation at a time: the confirm dialog and the awaited transaction both leave gaps a second click could slip through
-
-    private async void RemovePhone(Program.PairedPhone ph)
-    {
-        if (_removing) return;
-        _removing = true; // before the confirm: the dialog itself is a gap
-        try
-        {
-            if (!ConfirmDialog.Ask(this,
-                    "Remove " + ph.Name + "? It stops controlling this PC right away.",
-                    "Remove")) return;
-            // Generated BEFORE the lock; the removal and the rotation persist as ONE transaction:
-            // a refused save rolls both back and nothing changed.
-            var newPassword = VlcSetup.GeneratePassword();
-            // Off the UI thread: the transaction can wait on LaunchWriteMutex for the duration of a
-            // Play inline launch. The transaction itself touches no UI; everything below continues
-            // on the UI thread after the await.
-            var (ok, gen) = await Task.Run(() => Program.RemovePhonesAndRotatePersist(all => all.Where(x => ReferenceEquals(x, ph)).ToArray(), newPassword));
-            if (!ok)
-            {
-                NoteDialog.Show(this, "Couldn't save the removal, so " + ph.Name + " is still paired. Nothing changed. Try again.");
-                RefreshPhones();
-                return;
-            }
-            Program.Log("Phone removed: " + ph.Name + " (" + Program.PhonesCount + " left).");
-            RefreshPhones();
-            if (!_windowShot)
-            {
-                try { await ShowRotationOutcomeAsync(ph.Name + " removed.", gen, allRemoved: false); }
-                catch (Exception ex) { Program.Log("The removal result could not be shown (" + ex.GetType().Name + "); the removal itself is saved."); }
-            }
-        }
-        catch (Exception ex) // async void: an escape would crash the process; the list re-renders so the window tells the truth
-        {
-            Program.Log("Phone removal failed unexpectedly (" + ex.GetType().Name + ").");
-            try { RefreshPhones(); NoteDialog.Show(this, "Something went wrong while removing " + ph.Name + " - the window shows the current state."); }
-            catch (Exception ex2) { Program.Log("The removal failure could not be shown (" + ex2.GetType().Name + ")."); }
-        }
-        finally { _removing = false; }
-    }
-
-    private async void RemoveAllPhones()
-    {
-        if (_removing) return;
-        _removing = true; // before the confirm: the dialog itself is a gap
-        try
-        {
-            if (Program.PhonesCount == 0) return;
-            if (!ConfirmDialog.Ask(this,
-                    "Remove all phones? They stop controlling this PC right away.",
-                    "Remove all")) return;
-            var newPassword = VlcSetup.GeneratePassword();
-            var (ok, gen) = await Task.Run(() => Program.RemovePhonesAndRotatePersist(all => all, newPassword));
-            if (!ok)
-            {
-                NoteDialog.Show(this, "Couldn't save the removal, so every phone is still paired. Nothing changed. Try again.");
-                RefreshPhones();
-                return;
-            }
-            Program.Log("All phones removed.");
-            RefreshPhones();
-            if (!_windowShot)
-            {
-                try { await ShowRotationOutcomeAsync("All phones removed.", gen, allRemoved: true); }
-                catch (Exception ex) { Program.Log("The removal result could not be shown (" + ex.GetType().Name + "); the removal itself is saved."); }
-            }
-        }
-        catch (Exception ex) // async void: an escape would crash the process; the list re-renders so the window tells the truth
-        {
-            Program.Log("Remove-all failed unexpectedly (" + ex.GetType().Name + ").");
-            try { RefreshPhones(); NoteDialog.Show(this, "Something went wrong while removing the phones - the window shows the current state."); }
-            catch (Exception ex2) { Program.Log("The removal failure could not be shown (" + ex2.GetType().Name + ")."); }
-        }
-        finally { _removing = false; }
-    }
-
     /// <summary>One honest outcome line after a removal rotates the VLC password: kick the pass,
     /// give one inline pass a short window, then read the PERSISTED state (and the process check
     /// off the UI thread) and say exactly that. Never a guarantee: an old-password VLC can still
     /// be open, and rotation is confirmed complete only when every one of them has closed.</summary>
-    private async Task ShowRotationOutcomeAsync(string label, int gen, bool allRemoved)
-    {
-        var after = VlcRotation.PassStartCount; // ignore completions of passes already in flight
-        VlcRotation.Kick();
-        await VlcRotation.AwaitNextPassCompletion(after, TimeSpan.FromSeconds(2));
-        // ONE committed snapshot; the disk read below is bound to ITS target, so a rotation staged
-        // after the snapshot can never make a fresh read vouch for the wrong target - and one staged
-        // before it is the superseded branch.
-        var (target, landed, genNow) = VlcRotation.SnapshotCommitted();
-        var (vlcOpen, diskHealthy) = await Task.Run(() =>
-        {
-            var running = VlcSetup.VlcRunning();
-            var healthy = target != null && VlcSetup.ReadHealthy().HealthyFor(target); // unreadable is not healthy
-            return (running, healthy);
-        });
-        var outcome = VlcRotation.ClassifyRemovalOutcome(target, landed, genNow, gen, diskHealthy);
-        string msg;
-        if (outcome == VlcRotation.RemovalOutcome.Superseded)
-            // Neither a changed nor an unchanged claim: any per-rotation wording here could
-            // describe the wrong rotation. The window's note carries the live state.
-            msg = label + " A newer VLC password change has run since this one - the window shows the current state.";
-        else if (vlcOpen)
-            // An open VLC keeps the password it started with, landed or not: never say done here.
-            msg = outcome == VlcRotation.RemovalOutcome.Done
-                ? label + " The saved VLC password has changed - but VLC is open, and a VLC that was already open keeps the old password until it's closed. Close every VLC window that was open to finish."
-                : label + " VLC is open, so it can still control VLC until every VLC running with the old password is closed.";
-        else if (outcome == VlcRotation.RemovalOutcome.Done)
-            msg = allRemoved
-                ? label + " The saved VLC password has changed."
-                : label + " Its saved VLC password has changed. Your other phones keep working.";
-        else
-            // No cutoff claim before the landing: the helper token is gone, but OLD is still the
-            // VLC password until the retry lands, and VLC's own remote answers it whenever VLC runs.
-            msg = label + " It can no longer control this PC through Zephyr VLC Remote, but the VLC password hasn't changed yet - it changes on the next automatic retry, and the window shows its state. Until then it could still reach VLC's own remote (port 8080) whenever VLC is open.";
-        NoteDialog.Show(this, msg);
-    }
 
     /// <summary>Type the phone's name, tap Pair, and the code for it appears below.</summary>
     private void StartPairing()
@@ -818,41 +665,16 @@ internal sealed class HelperWindow : Form
         if (Program.StoreBroken)
         {
             // Fail closed: the saved pairings could not be read, so a new pairing would overwrite the only copy.
-            NoteDialog.Show(this, "The saved pairing data on this PC " + Program.StoreBrokenReason + ", so Zephyr VLC Remote will not pair a new phone until that is sorted out. Nothing was changed or deleted.");
+            NoteDialog.Show(this, "The saved pairing data on this PC " + Program.StoreBrokenReason + ", so " + Branding.AppName + " will not pair a new phone until that is sorted out. Nothing was changed or deleted.");
             return;
         }
-        lock (HttpServer.PairLock)
-        {
-            Program.PendingPhoneName = name;
-            Program.PendingReplaceToken = null;
-            Program.PairCode = Program.NewPairCode();
-            Program.PairCodeIssuedUtc = DateTime.UtcNow;
-            Program.PairFailures = 0;
-        }
+        IssuePairCode(name, null);
         _nameBox.Clear();
         Program.Log("Pairing code created for \"" + name + "\".");
         TickStatus();
     }
 
     /// <summary>A paired phone that never connected: one tap gives a fresh code for that same entry. The old entry is replaced when the phone enters the code. No remove and re-pair from scratch.</summary>
-    private void NewCodeFor(Program.PairedPhone ph)
-    {
-        if (Program.StoreBroken)
-        {
-            NoteDialog.Show(this, "The saved pairing data on this PC " + Program.StoreBrokenReason + ", so Zephyr VLC Remote will not pair a phone until that is sorted out. Nothing was changed.");
-            return;
-        }
-        lock (HttpServer.PairLock)
-        {
-            Program.PendingPhoneName = ph.Name;
-            Program.PendingReplaceToken = ph.Token;
-            Program.PairCode = Program.NewPairCode();
-            Program.PairCodeIssuedUtc = DateTime.UtcNow;
-            Program.PairFailures = 0;
-        }
-        Program.Log("New pairing code created for \"" + ph.Name + "\".");
-        TickStatus();
-    }
 
     private void AnnounceUpdateIfNeeded()
     {
@@ -861,7 +683,7 @@ internal sealed class HelperWindow : Form
         var v = Program.AvailableUpdate.Value.Version;
         _menu.Items.Insert(0, new ToolStripMenuItem("Download update v" + v, null, (_, _) => { ShowFromTray(); StartUpdateDownload(); }));
         _balloon = TrayBalloon.UpdateAvailable;
-        _tray.BalloonTipTitle = "Zephyr VLC Remote update";
+        _tray.BalloonTipTitle = Branding.AppName + " update";
         _tray.BalloonTipText = "Version " + v + " is available. Click here to download it.";
         _tray.ShowBalloonTip(8000);
     }
@@ -1131,8 +953,7 @@ internal sealed class HelperWindow : Form
         base.OnLoad(e);
         RefreshPhones();
         // In-box hint via EM_SETCUEBANNER with wParam=1: the cue stays visible even while
-        // the box is focused-but-empty, and vanishes the instant he types - his exact ask
-        // ("Do it INSIDE the box. Disappears once you type.").
+        // the box is focused-but-empty, and vanishes the instant typing starts.
         SendMessageW(_nameBox.Handle, EM_SETCUEBANNER, (IntPtr)1, "Type a name to pair");
         ActiveControl = _nameBox; // the name box is the obvious first step
         // A block that started while the window handle did not exist (tray-hidden launch)
@@ -1225,7 +1046,7 @@ internal sealed class HelperWindow : Form
 
     /// <summary>Download the update's installer, check it against the release's SHA-256, and
     /// run it. He always taps Update first; after one Windows permission prompt it installs
-    /// itself and reopens Zephyr VLC Remote.</summary>
+    /// itself and reopens.</summary>
     private void StartUpdateDownload()
     {
         var u = Program.AvailableUpdate;
@@ -1234,16 +1055,16 @@ internal sealed class HelperWindow : Form
         _checkUpdates.Enabled = false;
         _updatesResult.Text = "Downloading version " + u.Value.Version + ": 0%";
         var upd = u.Value;
-        var progress = new Progress<int>(p => _updatesResult.Text = "Downloading update: " + p + "%");
+        var download = CreateDownload(upd.Version, upd.ExeUrl, upd.Sha256, t => _updatesResult.Text = t);
         Task.Run(async () =>
         {
             try
             {
-                var path = await SelfUpdate.Download(upd.Version, upd.ExeUrl, upd.Sha256, progress);
+                var path = await download();
                 Program.Log("Update " + upd.Version + " downloaded and verified; opening the installer.");
                 try { BeginInvoke(new Action(() =>
                 {
-                    _updatesResult.Text = "Installing update. Windows will ask for permission once. Zephyr VLC Remote closes and reopens by itself in a moment.";
+                    _updatesResult.Text = "Installing update. Windows will ask for permission once. " + Branding.AppName + " closes and reopens by itself in a moment.";
                     LaunchUpdate(path);
                 })); } catch { }
             }
@@ -1290,7 +1111,7 @@ internal sealed class HelperWindow : Form
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr hWnd);
 
-    /// <summary>VLC counts as "open" (his word) while some VLC main window exists and is
+    /// <summary>VLC counts as "open" while some VLC main window exists and is
     /// not minimized. A window hidden to the tray has no MainWindowHandle and reads as
     /// closed - the safe direction, the hold just releases.</summary>
     private static bool VlcWindowOpen()
