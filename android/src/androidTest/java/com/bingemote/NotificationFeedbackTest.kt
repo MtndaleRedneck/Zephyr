@@ -52,13 +52,15 @@ class HapticTickTest {
         device.executeShellCommand("settings put system haptic_feedback_enabled 1")
         originalTick = MediaControlsService.performTick
         MediaControlsService.performTick = { hits.incrementAndGet() }
-        seedPrefs(ctx, haptics = true, port = deadPort())
+        clearPairingAndPrefs(ctx)
+        seedPrefsPaired(ctx, haptics = true, port = deadPort())
     }
 
     @After fun tearDown() {
         device.executeShellCommand("settings put system haptic_feedback_enabled 1")
         ctx.stopService(Intent(ctx, MediaControlsService::class.java))
         MediaControlsService.performTick = originalTick
+        clearPairingAndPrefs(ctx)
     }
 
     @Test fun actionFiresTick() {
@@ -69,7 +71,7 @@ class HapticTickTest {
     }
 
     @Test fun appSettingOffSuppressesTick() {
-        seedPrefs(ctx, haptics = false, port = deadPort())
+        seedPrefsPaired(ctx, haptics = false, port = deadPort())
         ctx.startService(Intent(ctx, MediaControlsService::class.java).setAction(ACTION_VOL_UP))
         Thread.sleep(3000)
         assertEquals(0, hits.get())
@@ -89,7 +91,7 @@ class HapticTickTest {
     @Test fun pollNeverTicks() {
         val stub = StatusStub(); stub.start()
         try {
-            seedPrefs(ctx, haptics = true, port = stub.port)
+            seedPrefsPaired(ctx, haptics = true, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java)) // no action: pure polling
             Thread.sleep(5500) // first poll immediately, then every 2 s
             assertTrue("expected the poll to have run, saw ${stub.polls.get()} polls", stub.polls.get() >= 2)
@@ -113,35 +115,68 @@ class HapticTickTest {
         internal fun seedPrefs(ctx: Context, haptics: Boolean, port: Int) {
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
                 .putBoolean("setupDone", true)
-                // A earlier suite in the same app data may have left Zephyr selected; these VLC fixtures need VLC.
-                .putString("selectedSource", "vlc")
                 .putString("host", "127.0.0.1")
                 .putInt("vlcPort", port)
                 .putBoolean("lockScreenControls", true)
                 .putBoolean("demoControls", false)
                 .putBoolean("haptics", haptics)
                 .putInt("skipMainSec", 5)
+                // A earlier suite in the same app data may have left Zephyr selected; these VLC fixtures need VLC.
+                .putString("selectedSource", "vlc")
                 .apply()
-            // Secure-only: the phone is configured only with a Secure helper pairing. The helper itself is not under test here (VLC is driven
-            // by the local stub), so the pairing points at a dead helper port; the VLC password is stored with the pairing as a real pairing does.
-            ZephyrTestSeed.seedHelper(Store(ctx), "127.0.0.1", deadPort(), "x")
+            Store(ctx).vlcPassword = "x"
+            Store(ctx).helperToken = ""
         }
 
-        /** One process-wide TLS helper for the connected fixtures: stateless /ping 200 +
+        /** 64 lowercase hex, the helper-issued token shape PairedCredential requires. */
+        private val pairToken = "cd".repeat(32)
+
+        /** Pair the test store with the fake helper through the REAL secure save path
+         *  (same fixture shape as AutoSetupCheckTest): a genuine PairedCredential record
+         *  bound to the fake server's key pin. A fresh pcId per call keeps the
+         *  process-wide key-change state out of the tests. Fails loudly, never
+         *  silently unpaired. */
+        internal fun pairWithHelper(store: Store, helperPort: Int, vlcPassword: String?) {
+            val pin = AutoSetupCheckTest.HelperTls.pinHex
+            val c = PairedCredential.of(PairedCredential.newPcId(), pin, "127.0.0.1", helperPort, pairToken)!!
+            val outcome = SecurePairSave.save(
+                store.securePairStore, c.host, c.port, "FakePC", vlcPassword,
+                SecureHttp.BoundPin(pin, pairToken), c.pcId,
+            )
+            org.junit.Assert.assertEquals(
+                "the fixture must pair through the real secure save path",
+                SecurePairSave.Outcome.SAVED, outcome,
+            )
+        }
+
+        /** One process-wide TLS helper for the paired fixtures: stateless /ping 200 +
          *  /volume/get answers on the real pinned-HTTPS path; dies with the test
          *  process. VLC stays on each class's own plaintext stub (its request counts,
          *  polls and assertions are per-class): production polls VLC's plaintext web
          *  remote directly; only the helper channel is TLS-pinned. */
         internal val sharedTlsHelper by lazy {
-            StatusStub(TlsFakePlayer.sslContext).apply { start() }
+            StatusStub(AutoSetupCheckTest.HelperTls.context).apply { start() }
         }
 
-        /** seedPrefs PLUS a live TLS helper pairing (the plain seed points the pairing
-         *  at a dead helper port): connected-behavior fixtures need the helper answering
-         *  so helperDown stays out of the VLC-drop case. */
+        /** seedPrefs PLUS a real secure pairing (production SecurePairSave path) bound
+         *  to the shared TLS helper: the app gates polling and commands on a Secure
+         *  pairing record, so fixtures exercising connected behavior must pair for
+         *  real. Only the red suites use this; the 34 green seedPrefs callers are
+         *  untouched on purpose - a pairing record changes rendered paired/unpaired
+         *  UI state. */
         internal fun seedPrefsPaired(ctx: Context, haptics: Boolean, port: Int) {
             seedPrefs(ctx, haptics, port)
-            ZephyrTestSeed.seedHelper(Store(ctx), "127.0.0.1", sharedTlsHelper.port, "x")
+            pairWithHelper(Store(ctx), sharedTlsHelper.port, "x")
+        }
+
+        /** Pairing residue is process- and disk-wide: a record left by one class
+         *  changes later classes' rendered and polled state. Forget through the
+         *  production path and clear the same two prefs files
+         *  AutoSetupCheckTest.freshStore() clears. */
+        internal fun clearPairingAndPrefs(ctx: Context) {
+            SecurePairSave.forget(Store(ctx).securePairStore)
+            ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+            ctx.getSharedPreferences("secrets", Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
 
@@ -158,7 +193,6 @@ class HapticTickTest {
              *  Vlc side no longer contacts VLC's own port). Tests run sequentially in one
              *  process and each starts its own plaintext stub before driving the app. */
             @Volatile internal var relayTargetPort: Int = -1
-                private set
         }
 
         val polls = AtomicInteger(0)
@@ -174,6 +208,17 @@ class HapticTickTest {
         @Volatile var failStatus = false
         /** Answer the status endpoint 401 (VLC refuses the password). */
         @Volatile var failAuth = false
+        /** Opt-in: never answer GET /movies/list - hold the socket with no bytes and no close,
+         *  so HelperClient's read timeout turns the hang into ConnectTimeout, the Movies
+         *  screen's only VLC-relay fallback trigger. (Returning from the handler lets ART
+         *  finalize the socket within seconds, which delivers EOF -> Unreachable instead and
+         *  never exercises the fallback.) Set by the stale-load test only; cleared by its @After. */
+        @Volatile var hangMoviesList = false
+        /** Opt-in: GET/POST /config answers {"moviesFolder": <this>} (JSON-escaped) instead of the
+         *  VLC-status fallthrough. Lets a helper-paired test make the Movies heal check see a PC
+         *  folder identical to the phone's, so a forced /movies/list failure reaches the VLC-relay
+         *  fallback after ONE helper timeout, with no heal push and no second hang. Null: unchanged. */
+        @Volatile var configMoviesFolder: String? = null
         private val isTls = tls != null
         @Volatile var beforeStatusResponse: (() -> Unit)? = null
         @Volatile var beforeCommandResponse: (() -> Unit)? = null
@@ -202,11 +247,12 @@ class HapticTickTest {
                                     // The fake PC helper's relay route: forward to the current plaintext VLC stub.
                                     val chars = CharArray(contentLength)
                                     if (contentLength > 0) r.read(chars)
-                                    val (rcode, rbody) = VlcRelayForward.forward(relayTargetPort, null, String(chars))
-                                    reqLog += "${System.currentTimeMillis()} RELAY -> $rcode"
-                                    val out = sock.getOutputStream()
-                                    out.write("HTTP/1.1 $rcode X\r\nContent-Type: application/json\r\nContent-Length: ${rbody.toByteArray().size}\r\nConnection: close\r\n\r\n$rbody".toByteArray())
-                                    out.flush(); sock.close(); return@thread
+                                    // Stream the relay answer through: a held VLC reply's early bytes reach the
+                                    // phone as they arrive (the phone's relay read timeout is per read), so the
+                                    // fixture can hold request A open while request B is accepted.
+                                    VlcRelayForward.forwardStreaming(relayTargetPort, null, String(chars), sock.getOutputStream())
+                                    reqLog += "${System.currentTimeMillis()} RELAY (streamed)"
+                                    sock.close(); return@thread
                                 }
                                 reqLog += "${System.currentTimeMillis()} ARRIVE ${line.take(70)} failStatus=$failStatus failAuth=$failAuth state=$state"
                                 val snap: String
@@ -239,6 +285,23 @@ class HapticTickTest {
                                         val out = sock.getOutputStream()
                                         out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${pb.toByteArray().size}\r\nConnection: close\r\n\r\n$pb".toByteArray())
                                         out.flush(); sock.close(); return@thread
+                                    }
+                                    if (line.contains("/config") && configMoviesFolder != null) {
+                                        val esc = configMoviesFolder!!.replace("\\", "\\\\").replace("\"", "\\\"")
+                                        val cb = """{"moviesFolder":"$esc"}"""
+                                        reqLog += "${System.currentTimeMillis()} RESP 200 /config moviesFolder"
+                                        val out = sock.getOutputStream()
+                                        out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${cb.toByteArray().size}\r\nConnection: close\r\n\r\n$cb".toByteArray())
+                                        out.flush(); sock.close(); return@thread
+                                    }
+                                    if (line.contains("/movies/list") && hangMoviesList) {
+                                        // Deterministic hang: no bytes AND no close - hold the socket
+                                        // (strong ref + live thread) until stop(), past the app's read
+                                        // timeout, so HelperClient surfaces ConnectTimeout.
+                                        reqLog += "${System.currentTimeMillis()} HANG /movies/list"
+                                        while (running.get()) Thread.sleep(100)
+                                        try { sock.close() } catch (_: Exception) {}
+                                        return@thread
                                     }
                                     if (failAuth) {
                                         val out = sock.getOutputStream()
@@ -276,7 +339,7 @@ class HapticTickTest {
 }
 
 /**
- * Play/pause glyph timing: the glyph must change on receipt, not after the PC answers slowly.
+ * pauses instantly, but takes a second or two to change symbols.
  * The MediaControlsService.postProbe seam records every real bar post (state + time).
  * These tests pin the play/pause glyph contract against a stub PC whose command answer
  * is provably slow (2.5 s):
@@ -287,7 +350,7 @@ class HapticTickTest {
  *  5. a status poll in flight across the command (stale response) must not undo the flip.
  * On the pre-fix code, tests 1 and 3 fail by construction (the flip waited for the
  * answer; a dead PC gave no feedback at all) - that red run is the delayed-response
- * repro of the reported issue.
+ * repro of the reported behavior.
  */
 class ImmediateFlipTest {
     @org.junit.After fun cleanSecurePairing() { ZephyrTestSeed.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
@@ -306,6 +369,7 @@ class ImmediateFlipTest {
         device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         device.executeShellCommand("pm grant com.bingemote android.permission.POST_NOTIFICATIONS")
         posts.clear()
+        HapticTickTest.clearPairingAndPrefs(ctx)
         MediaControlsService.postProbe = { playing -> posts += Post(System.currentTimeMillis(), playing) }
     }
 
@@ -323,12 +387,13 @@ class ImmediateFlipTest {
         MediaControlsService.pollCommitted = null
         MediaControlsService.disablePeriodicPoll = false
         MediaControlsService.postProbe = null
+        HapticTickTest.clearPairingAndPrefs(ctx)
     }
 
     @Test fun glyphFlipsBeforeVlcAnswersAndNeverRevertsOnSuccess() {
         val stub = HapticTickTest.StatusStub(); stub.state = "paused"; stub.commandDelayMs = 2500; stub.start()
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             Thread.sleep(3000) // initial post + first title poll settle; steady-state polls dedup
             posts.clear()
@@ -350,7 +415,7 @@ class ImmediateFlipTest {
     }
 
     @Test fun disconnectedPlayIsTappableNoOp() {
-        HapticTickTest.seedPrefs(ctx, haptics = false, port = HapticTickTest.deadPort())
+        HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = HapticTickTest.deadPort())
         ctx.startService(Intent(ctx, MediaControlsService::class.java))
         Thread.sleep(3000)
         posts.clear()
@@ -362,7 +427,7 @@ class ImmediateFlipTest {
     @Test fun knownLostConnectionDoesNotFlip() {
         val stub = HapticTickTest.StatusStub(); stub.start()
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             Thread.sleep(3000)
             stub.stop()
@@ -377,7 +442,7 @@ class ImmediateFlipTest {
     @Test fun rapidDoubleTapEndsConsistentWithPc() {
         val stub = HapticTickTest.StatusStub(); stub.state = "paused"; stub.start()
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             Thread.sleep(3000)
             posts.clear()
@@ -394,7 +459,7 @@ class ImmediateFlipTest {
     @Test fun staleInflightPollDoesNotUndoFlip() {
         val stub = HapticTickTest.StatusStub(); stub.state = "paused"; stub.start()
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val connectedBy = System.currentTimeMillis() + 8000
             while (posts.count { !it.playing } < 2 && System.currentTimeMillis() < connectedBy) Thread.sleep(50)
@@ -415,7 +480,7 @@ class ImmediateFlipTest {
         val release = java.util.concurrent.CountDownLatch(1)
         val completed = java.util.concurrent.CountDownLatch(1)
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val readyBy = System.currentTimeMillis() + 8000
             while (posts.count { !it.playing } < 2 && System.currentTimeMillis() < readyBy) Thread.sleep(30)
@@ -448,7 +513,7 @@ class ImmediateFlipTest {
         val reached = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val readyBy = System.currentTimeMillis() + 8000
             while (posts.count { !it.playing } < 2 && System.currentTimeMillis() < readyBy) Thread.sleep(30)
@@ -485,7 +550,7 @@ class ImmediateFlipTest {
         val done = java.util.concurrent.CountDownLatch(1)
         val allowRecoveryCommit = java.util.concurrent.CountDownLatch(1)
         try {
-            HapticTickTest.seedPrefs(ctx, false, stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val readyBy = System.currentTimeMillis() + 8000
             while (posts.count { !it.playing } < 2 && System.currentTimeMillis() < readyBy) Thread.sleep(30)
@@ -578,7 +643,7 @@ class ImmediateFlipTest {
         val releaseFirst = java.util.concurrent.CountDownLatch(1)
         val deliveries = java.util.concurrent.atomic.AtomicInteger()
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val readyBy = System.currentTimeMillis() + 8000
             while (posts.count { !it.playing } < 2 && System.currentTimeMillis() < readyBy) Thread.sleep(30)
@@ -628,7 +693,7 @@ class ImmediateFlipTest {
     private fun checkPreStartCleanup(throwPost: Boolean) {
         val stub = HapticTickTest.StatusStub(); stub.start()
         try {
-            HapticTickTest.seedPrefs(ctx, false, stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val readyBy = System.currentTimeMillis() + 8000
             while (posts.count { !it.playing } < 2 && System.currentTimeMillis() < readyBy) Thread.sleep(30)
@@ -672,7 +737,7 @@ class ImmediateFlipTest {
         val returned = java.util.concurrent.CountDownLatch(1)
         try {
             MediaControlsService.disablePeriodicPoll = true
-            HapticTickTest.seedPrefs(ctx, false, stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val startedBy = System.currentTimeMillis() + 3000
             while (!MediaControlsService.testServiceAlive && System.currentTimeMillis() < startedBy) Thread.sleep(20)
@@ -717,7 +782,7 @@ class ImmediateFlipTest {
         val release = java.util.concurrent.CountDownLatch(1)
         val completed = java.util.concurrent.CountDownLatch(1)
         try {
-            HapticTickTest.seedPrefs(ctx, false, stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             val readyBy = System.currentTimeMillis() + 8000
             while (posts.count { !it.playing } < 2 && System.currentTimeMillis() < readyBy) Thread.sleep(30)
@@ -747,7 +812,7 @@ class ImmediateFlipTest {
         stub.commandDelayMs = 1500; stub.failCommands = 1 // press 1's command fails LATE
         stub.start()
         try {
-            HapticTickTest.seedPrefs(ctx, haptics = false, port = stub.port)
+            HapticTickTest.seedPrefsPaired(ctx, haptics = false, port = stub.port)
             ctx.startService(Intent(ctx, MediaControlsService::class.java))
             Thread.sleep(3000)
             posts.clear()
