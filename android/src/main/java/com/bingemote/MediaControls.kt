@@ -20,9 +20,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal fun mediaSourceConfigured(store: Store) =
-    if (store.selectedSource == Source.ZEPHYR) store.zephyrTarget() != null
-    else store.isConfigured
+internal class MediaControlsStatusQuery(
+    val retry: Boolean, val status: () -> VlcStatus, val heal: () -> Boolean,
+)
 
 /** Starts or stops the lock-screen controls service to match the setting. */
 object MediaControls {
@@ -57,7 +57,7 @@ object MediaControls {
         val i = Intent(context, MediaControlsService::class.java)
         // The CI screenshot state seeds demo controls with no PC paired.
         val demo = BuildConfig.DEBUG && store.demoControls
-        if (store.lockScreenControls && (mediaSourceConfigured(store) || demo) && allowed(context)) {
+        if (store.lockScreenControls && (MediaControlsPlayback.configured(store) || demo) && allowed(context)) {
             androidx.core.content.ContextCompat.startForegroundService(context, i)
         } else context.stopService(i)
     }
@@ -93,11 +93,18 @@ class MediaControlsService : Service() {
     private val pollMutex = Mutex()
     private var foregroundStarted = false
     private var lastRender: List<Any?>? = null
+    /** The notification id THIS instance currently holds foreground on: the solo id alone,
+     *  the stream's shared id while a stream serves. Never changes without an immediate
+     *  startForeground re-assert on the new id, so foreground state is never dropped. */
+    @Volatile private var fgId = NOTIF_ID
+    /** The last card this instance posted, kept so an id migration can re-assert it verbatim. */
+    @Volatile private var lastPosted: Notification? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        activeCtl = this
         if (BuildConfig.DEBUG) { testServiceAlive = true; requestTestPoll = { refreshNow() }; requestObservedPoll = { observer -> scope.launch { pollOnce(observer) } }; observeHeldPoll = { observer -> activePollObserver = observer } }
         // A prior version's session is released when its process is replaced.
         // No new session is created here, so the row cannot supply a media token.
@@ -107,49 +114,10 @@ class MediaControlsService : Service() {
      * (RemoteState.volumeStep): when the helper answers, drive WINDOWS volume (and
      * unmute only if it was muted); otherwise drive VLC volume, capped at 100%. */
     @Volatile private var lastStatus: VlcStatus? = null
-    private fun currentPlayback(store: Store): VlcStatus = lastStatus
-        ?: SelectedPlayback(store).status()
-
     private fun volumeBy(store: Store, delta: Int) {
         scope.launch {
             try {
-                if (store.selectedSource == Source.ZEPHYR) {
-                    val zt = store.zephyrTarget() ?: throw java.io.IOException("Zephyr PC isn't paired")
-                    val st = currentPlayback(store)
-                    val next = ((st.volumeRaw * 100 / 256) + if (delta > 0) 5 else -5).coerceIn(0, 100)
-                    com.zephyr.remote.ZephyrClient.volume(zt, next)
-                    if (!zt.same(store.zephyrTarget())) return@launch   // re-paired meanwhile: publish nothing about the old PC
-                    lastStatus = st.copy(volumeRaw = next * 256 / 100)
-                    refreshNow()
-                    return@launch
-                }
-                val vs = store.helperVlcSnapshot()   // one target (helper AND direct VLC fallback) for the whole operation
-                val ep = vs.endpoint
-                val helper = if (ep.token.isNotBlank())
-                    try { HelperClient.volumeGet(ep.host, ep.port, ep.token) } catch (_: Exception) { null }
-                else null
-                if (helper != null) {
-                    val win = helper.volume; val winMuted = helper.mute
-                    // A re-pair mid-sequence drops the rest instead of redirecting it onto
-                    // the new pairing: the get above belongs to the OLD pairing's PC.
-                    fun stillCurrent(): Boolean {
-                        val cur = store.helperVlcSnapshot().endpoint
-                        return cur.host == ep.host && cur.port == ep.port && cur.token == ep.token
-                    }
-                    if (!stillCurrent()) { Diag.cmdsPairingDropped.incrementAndGet(); return@launch }
-                    val next = (win + if (delta > 0) 5 else -5).coerceIn(0, 100)
-                    HelperClient.volumeSet(ep.host, ep.port, ep.token, next)
-                    if (winMuted) {
-                        if (!stillCurrent()) { Diag.cmdsPairingDropped.incrementAndGet(); return@launch }
-                        HelperClient.volumeMute(ep.host, ep.port, ep.token, false)
-                    }
-                } else {
-                    val st = Vlc.status(ep.host, vs.vlcPort, vs.vlcPassword)   // fresh, bound to this operation's snapshot (the cached lastStatus is not keyed to a PC)
-                    val next = (st.volumeRaw + delta).coerceIn(0, Vlc.VOLUME_100)
-                    Vlc.setVolume(ep.host, vs.vlcPort, vs.vlcPassword, next)
-                    lastStatus = st.copy(volumeRaw = next)
-                            }
-                refreshNow()
+                if (MediaControlsPlayback.volumeBy(store, delta, lastStatus) { lastStatus = it }) refreshNow()
             } catch (e: Exception) { if (e is CancellationException) throw e }
         }
     }
@@ -157,7 +125,7 @@ class MediaControlsService : Service() {
     private fun jump(store: Store, deltaSec: Int) {
         scope.launch {
             try {
-                SelectedPlayback(store).skip(deltaSec)
+                MediaControlsPlayback.skip(store, deltaSec)
                 refreshNow()
             } catch (e: Exception) { if (e is CancellationException) throw e }
         }
@@ -168,6 +136,12 @@ class MediaControlsService : Service() {
         if (!MediaControls.allowed(this)) {
                 stopSelf()
             return START_NOT_STICKY
+        }
+        // A start with no button action is a sync (app opened, movie started): post the bar
+        // again even if the text is unchanged, so a swiped-away or lost bar comes back.
+        if (MediaControlsPlayback.repostOnSync && intent?.action == null && foregroundStarted) {
+            lastRender = null
+            postMediaNotification(lastPlaying, 0, 0, lastStatus?.let { Vlc.displayTitle(it, Store(this).lastStreamPlayName) })
         }
         // Enter foreground immediately, before the first network poll.
         if (!foregroundStarted) {
@@ -192,10 +166,12 @@ class MediaControlsService : Service() {
         if (recognized) { commandEpoch.incrementAndGet(); pollVersion.incrementAndGet() }
         when (intent?.action) {
             // Both skips use the primary interval, matching the in-app controls.
-            ACTION_MEDIA_REWIND -> { jump(Store(this), -Store(this).skipMainSec); return START_STICKY }
-            ACTION_MEDIA_FAST_FORWARD -> { jump(Store(this), Store(this).skipMainSec); return START_STICKY }
+            // One Store per tap (was two constructions per expression); lifetime and
+            // initialization are unchanged - built here on Main per command, as before.
+            ACTION_MEDIA_REWIND -> { val st = Store(this); jump(st, -st.skipMainSec); return START_STICKY }
+            ACTION_MEDIA_FAST_FORWARD -> { val st = Store(this); jump(st, st.skipMainSec); return START_STICKY }
             ACTION_MEDIA_PLAY_PAUSE -> {
-                // The glyph used to wait for VLC's answer (1-2 s on a
+                //  the glyph used to wait for VLC's answer (1-2 s on a
                 // busy player). Flip on receipt for instant feedback. If the command
                 // never lands, revert - but only when no newer bar action superseded
                 // this press (a late failure must not stomp a later flip). The 2 s
@@ -223,7 +199,7 @@ class MediaControlsService : Service() {
                     try {
                         val store = Store(this@MediaControlsService)
                         deliveryObserver?.invoke()
-                        SelectedPlayback(store).togglePause()
+                        MediaControlsPlayback.togglePause(store)
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         synchronized(this@MediaControlsService) {
@@ -264,7 +240,7 @@ class MediaControlsService : Service() {
     @Volatile private var lastPlaying = false
     private fun refreshNow() { if (!destroyed) scope.launch { pollOnce() } }
 
-    /** Short confirmation tick on each bar button press. Honors
+    /**  short confirmation tick on each bar button press. Honors
      * the app's "Vibrate on press" setting AND the system haptic-feedback switch;
      * the notification channel itself never vibrates, and the status poll path
      * never calls this. */
@@ -281,11 +257,6 @@ class MediaControlsService : Service() {
     }
 
     companion object {
-        /** True while this service runs foreground: its card already keeps the process
-         * foreground-imported, so StreamService serves under it WITHOUT its own card. */
-        @Volatile var foregroundUp = false
-            private set
-
         /** Test seam: instrumented tests substitute a recorder; production vibrates. */
         // The AudioAttributes overload is the only vibrate path on API < 33; the
         // VibrationAttributes path above is used on 33+.
@@ -305,6 +276,29 @@ class MediaControlsService : Service() {
 
         /** Test seam: instrumented tests watch every real bar post (true = play glyph). */
         internal var postProbe: ((Boolean) -> Unit)? = null
+
+        /** The live instance, if any: stream-side peer calls resolve through this so a callback
+         *  meant for a destroyed instance can never reach it (cleared first in onDestroy). */
+        @Volatile private var activeCtl: MediaControlsService? = null
+
+        /** The stream just started serving: if this card runs on its solo id, it migrates onto
+         *  the stream's shared id so exactly one card shows. No-op when no controls run. */
+        internal fun peerStreamStarted() {
+            val ctl = activeCtl ?: return
+            ctl.migrateToSharedId()
+        }
+
+        /** The stream just stopped: if this card rode the shared id, it returns to its solo id
+         *  and the leftover shared card is cancelled. No-op when no controls run. */
+        internal fun peerStreamStopped() {
+            val ctl = activeCtl ?: return
+            ctl.migrateToSoloId()
+        }
+
+        /** True while this service runs foreground (on its solo id, or on the stream's shared
+         * id while a stream serves: one visible card, both services foreground). */
+        @Volatile var foregroundUp = false
+            private set
         /** Debug-only barrier before atomic poll commit, never a production hook. */
         internal var beforePollCommit: (() -> Unit)? = null
         internal var beforePlaybackDelivery: (() -> Unit)? = null
@@ -354,6 +348,8 @@ class MediaControlsService : Service() {
             // and slow or silent answers are expected, so they cost no strikes. Outside it the
             // give-up rule stands unchanged.
             if (System.currentTimeMillis() - Store(this).lastStreamPlayAt < HANDBOFF_QUIET_MS) return
+            // While the phone is serving a movie to the PC, VLC's slow answers are not a dead PC.
+            if (MediaControlsPlayback.suppressStrikesWhileServing && MediaControlsStream.active) return
             failures++
             if (failures >= 5) stopSelf()
         }
@@ -364,7 +360,7 @@ class MediaControlsService : Service() {
         // killed the service silently - the bar simply vanished.
         try {
             val store = Store(this)
-            if (!store.lockScreenControls || !mediaSourceConfigured(store)) {
+            if (!store.lockScreenControls || !MediaControlsPlayback.configured(store)) {
                         stopSelf()
                 return
             }
@@ -379,15 +375,12 @@ class MediaControlsService : Service() {
             val failureObserver = if (BuildConfig.DEBUG) beforePollFailure else null
             val commitObserver = if (BuildConfig.DEBUG) beforePollCommit else null
             val committedObserver = if (BuildConfig.DEBUG) pollCommitted else null
-            val playback = SelectedPlayback(store)
+            val playback = MediaControlsPlayback.statusQuery(store)
             val st = try {
-                // The VLC path gets the main screen's one-retry rule: a single dropped packet
-                // or a busy-VLC answer must not count as a give-up strike.
-                if (store.selectedSource == Source.VLC) twiceIO { playback.status() } else playback.status()
+                if (playback.retry) twiceIO(playback.status) else playback.status()
             } catch (e: Vlc.BadAuth) {
-                // The one automatic heal: adopt the PC's current password once; never push ours. Bound to the PC this poll targeted.
-                val tok = playback.pcToken
-                if (store.selectedSource == Source.VLC && tok != null && VlcAuthRepair.tryHealOnce(store, tok)) { return } // the next poll uses it
+                // The one automatic heal: adopt the PC's current password once; never push ours.
+                if (playback.heal()) return
                 recordPollFailure(epoch, failureObserver)
                 return
             } catch (e: Exception) { if (e is CancellationException) throw e;
@@ -407,7 +400,7 @@ class MediaControlsService : Service() {
                 lastPlaying = playing
                 // Phone-served playbacks show the remembered hand-off name, not VLC's
                 // relay id or the file's embedded tag.
-                postMediaNotification(playing, st.timeSec, st.lengthSec, Vlc.displayTitle(st, store.lastStreamPlayName))
+                postMediaNotification(playing, st.timeSec, st.lengthSec, Vlc.displayTitle(st, Store(this@MediaControlsService).lastStreamPlayName))
                 committedObserver?.invoke()
             }
         } catch (t: Throwable) {
@@ -471,7 +464,7 @@ class MediaControlsService : Service() {
             row.setOnClickPendingIntent(ids[i], serviceIntent(actions[i]))
         }
         val n = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_bingemote)  // BingeMote notification glyph (remote with Wi-Fi waves), settled Dec 3
+            .setSmallIcon(R.drawable.ic_stat_bingemote)
             .setContentTitle(title?.ifBlank { null } ?: "Playing")
             .setContentText("Playback remote")
             .setContentIntent(openApp)
@@ -479,7 +472,7 @@ class MediaControlsService : Service() {
             .setOnlyAlertOnce(true)
             .setOngoing(false)
             .setCustomContentView(row)
-            // No expanded form - the big view repeated the same row,
+            //  no expanded form - the big view repeated the same row,
             // so the shade offered a pointless expand arrow. Collapsed-only: one fixed
             // row. (OEM shades may still decorate; validated on the CI profile.)
             .setStyle(Notification.DecoratedCustomViewStyle())
@@ -496,16 +489,59 @@ class MediaControlsService : Service() {
             }
             .build()
         postProbe?.invoke(playing)
+        lastPosted = n
         if (foregroundStarted) {
-            nm.notify(NOTIF_ID, n)
-        } else if (android.os.Build.VERSION.SDK_INT >= 29) {
+            nm.notify(fgId, n)
+        } else {
+            // One card only (the owner's standing ask): while a phone stream serves, this card
+            // rides the STREAM service's notification id - the stream service already holds
+            // foreground on that id for its whole lifetime, so both services share one visible
+            // card and neither ever drops foreground state. Alone, this service keeps its own id.
+            fgId = if (MediaControlsStream.active) MediaControlsStream.notificationId else NOTIF_ID
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                startForeground(fgId, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(fgId, n)
+            }
+        }
+        foregroundStarted = true
+        foregroundUp = true
+        if (fgId == MediaControlsStream.notificationId) {
+            // Pure observability on the stream side; the shared card is already posted above.
+            MediaControlsStream.attached()
+        }
+        lastRender = key
+    }
+
+    /** A stream started while this card runs on the solo id: migrate onto the shared id so the
+     *  shade keeps exactly one card. Re-assert FIRST on the new id (a foreground-to-foreground
+     *  update, always allowed while this service is foreground), then cancel the old id - at no
+     *  instant is this service without a posted foreground card. */
+    @Synchronized private fun migrateToSharedId() {
+        if (destroyed || !foregroundStarted || fgId != NOTIF_ID) return
+        val n = lastPosted ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            startForeground(MediaControlsStream.notificationId, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } else {
+            startForeground(MediaControlsStream.notificationId, n)
+        }
+        fgId = MediaControlsStream.notificationId
+        getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+        MediaControlsStream.attached()
+    }
+
+    /** The stream stopped while this card rode the shared id: return to the solo id. Same order
+     *  as the migration - re-assert on the new id first, then cancel the leftover on the old id. */
+    @Synchronized private fun migrateToSoloId() {
+        if (destroyed || !foregroundStarted || fgId != MediaControlsStream.notificationId) return
+        val n = lastPosted ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } else {
             startForeground(NOTIF_ID, n)
         }
-        foregroundStarted = true
-        foregroundUp = true
-        lastRender = key
+        fgId = NOTIF_ID
+        getSystemService(NotificationManager::class.java).cancel(MediaControlsStream.notificationId)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -520,8 +556,17 @@ class MediaControlsService : Service() {
             pollVersion.incrementAndGet()
             commandEpoch.incrementAndGet()
         }
+        // Unregister FIRST: after this line no stream-side peer call can reach this instance.
+        if (activeCtl === this) activeCtl = null
         foregroundUp = false
+        val wasShared = fgId == MediaControlsStream.notificationId
         stopForeground(STOP_FOREGROUND_REMOVE)
+        if (wasShared) {
+            // The remove above took the shared card with it; the stream service, still holding
+            // foreground on that id for its whole lifetime, re-asserts its own card now - a
+            // foreground-to-foreground update, never a background promotion.
+            MediaControlsStream.detached()
+        }
         scope.cancel()
         super.onDestroy()
         if (BuildConfig.DEBUG) { testServiceAlive = false; requestTestPoll = null; requestObservedPoll = null; observeHeldPoll = null; serviceDestroyed?.invoke() }
