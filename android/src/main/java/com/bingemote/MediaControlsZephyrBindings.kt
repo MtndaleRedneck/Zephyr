@@ -16,17 +16,20 @@ internal object MediaControlsPlayback {
     const val suppressStrikesWhileServing = false
     fun configured(store: Store): Boolean = if (store.selectedSource == Source.ZEPHYR) store.zephyrTarget() != null else store.isConfigured
 
-    private fun currentPlayback(store: Store, lastStatus: VlcStatus?): VlcStatus = lastStatus
-        ?: SelectedPlayback(store).status()
-
+    // The shared service passes cached status for BM's fallback; Zephyr reads the exact captured target.
+    @Suppress("UNUSED_PARAMETER")
     fun volumeBy(store: Store, delta: Int, lastStatus: VlcStatus?, onStatus: (VlcStatus) -> Unit): Boolean {
         if (store.selectedSource == Source.ZEPHYR) {
-            val zt = store.zephyrTarget() ?: throw java.io.IOException("Zephyr PC isn't paired")
-            val st = currentPlayback(store, lastStatus)
-            val next = ((st.volumeRaw * 100 / 256) + if (delta > 0) 5 else -5).coerceIn(0, 100)
-            com.zephyr.remote.ZephyrClient.volume(zt, next)
-            if (!zt.same(store.zephyrTarget())) return false   // re-paired meanwhile: publish nothing about the old PC
-            onStatus(st.copy(volumeRaw = next * 256 / 100))
+            val target = store.zephyrTarget() ?: throw java.io.IOException("Zephyr PC isn't paired")
+            fun stillCurrent() = store.selectedSource == Source.ZEPHYR && target.same(store.zephyrTarget())
+            val st = com.zephyr.remote.ZephyrClient.controlStatus(target)
+            if (!stillCurrent()) return false
+            val next = (st.optInt("volume", 100).coerceIn(0, 100) + if (delta > 0) 5 else -5).coerceIn(0, 100)
+            com.zephyr.remote.ZephyrClient.volume(target, next)
+            if (!stillCurrent()) return false
+            onStatus(VlcStatus(st.optString("state", "stopped"), st.optString("title", ""),
+                st.optLong("time"), st.optLong("length"), next * 256 / 100,
+                st.optBoolean("fullscreen"), emptyList()))
             return true
         }
         val vs = store.helperVlcSnapshot()   // one target (helper AND direct VLC fallback) for the whole operation
