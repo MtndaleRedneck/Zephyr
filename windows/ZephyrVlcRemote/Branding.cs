@@ -6,6 +6,7 @@ namespace ZephyrVlcRemote;
 internal static class Branding
 {
     internal const string AppName = "Zephyr VLC Remote";
+    internal const string ShortAppName = "Zephyr";
     internal const string GetStartedUrl = "https://github.com/MtndaleRedneck/Zephyr/releases/latest";
     internal const string RepoIssues = "https://github.com/MtndaleRedneck/Zephyr/issues/new";
     private const string BugFormUrl = "https://docs.google.com/forms/d/e/1FAIpQLSdzwHtL4OAUFpffzp0WqLq99AfY0QIHrl-CPjFLTp4nL1ThuA/viewform";
