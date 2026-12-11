@@ -11,6 +11,8 @@ internal sealed partial class HelperWindow
     private partial string? CancelPairCodeCore() => HttpServer.CancelPairCode();
 
     private partial bool VlcChangePending() => VlcSetup.Pending;
+    // Shipped Zephyr spacing after "Remove all phones...".
+    private partial int PhonesTailGap() => 8;
 
     private partial void IssuePairCode(string pendingName, Program.PairedPhone? replaceFor)
     {
