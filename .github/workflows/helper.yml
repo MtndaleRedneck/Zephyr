@@ -71,8 +71,17 @@ jobs:
             if (-not (Test-Path "shot-$m.png")) { throw "no $m render produced" }
           }
           Get-ChildItem shot-*.png | Select-Object Name, Length
+          $env:BINGEMOTE_DIALOG_SHOTS = "$PWD"
+          $dialogRun = Start-Process -FilePath windows/ZephyrVlcRemote/shot/ZephyrVlcRemote.exe -ArgumentList '--dialog-shots' -PassThru
+          if (-not $dialogRun.WaitForExit(45000)) { $dialogRun.Kill(); throw 'Native dialog fixture exceeded 45 second bound' }
+          if ($dialogRun.ExitCode -ne 0) { throw "Native dialog capture failed: $($dialogRun.ExitCode)" }
+          foreach ($name in @('confirm', 'note')) {
+            if (-not (Test-Path "dialog-$name.png")) { throw "Missing native dialog capture: $name" }
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: helper-window-shots
-          path: shot-*.png
+          path: |
+            shot-*.png
+            dialog-*.png
           retention-days: 1
