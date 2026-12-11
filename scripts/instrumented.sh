@@ -67,6 +67,7 @@ com.bingemote.HapticTickTest
 com.bingemote.ImmediateFlipTest
 com.bingemote.NotificationTapMatrixTest
 com.bingemote.PlaybackRoutingTest
+com.zephyr.remote.StreamControlsCardTest
 com.bingemote.DisconnectedPlaybackTest
 com.bingemote.BarActionsTest
 com.bingemote.BarSpacingTest
