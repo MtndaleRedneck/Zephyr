@@ -37,7 +37,7 @@ private fun awaitServiceDestroyed(ctx: Context) {
  * it, (4) the 2 s status poll never ticks.
  */
 class HapticTickTest {
-    @org.junit.After fun cleanSecurePairing() { ZephyrTestSeed.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
+    @org.junit.After fun cleanSecurePairing() { FixtureTeardown.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
     @get:Rule val failureDump = FailureDumpRule()
 
     private val hits = AtomicInteger(0)
@@ -113,7 +113,7 @@ class HapticTickTest {
         internal fun deadPort(): Int = ServerSocket(0).use { it.localPort }
 
         internal fun seedPrefs(ctx: Context, haptics: Boolean, port: Int) {
-            ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            val prefsEditor = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
                 .putBoolean("setupDone", true)
                 .putString("host", "127.0.0.1")
                 .putInt("vlcPort", port)
@@ -121,9 +121,8 @@ class HapticTickTest {
                 .putBoolean("demoControls", false)
                 .putBoolean("haptics", haptics)
                 .putInt("skipMainSec", 5)
-                // A earlier suite in the same app data may have left Zephyr selected; these VLC fixtures need VLC.
-                .putString("selectedSource", "vlc")
-                .apply()
+            // App-specific source seeding (Zephyr selects its VLC source; BM seeds nothing) through the adapter.
+            FixtureTeardown.seedSourcePrefs(prefsEditor).apply()
             Store(ctx).vlcPassword = "x"
             Store(ctx).helperToken = ""
         }
@@ -174,9 +173,7 @@ class HapticTickTest {
          *  production path and clear the same two prefs files
          *  AutoSetupCheckTest.freshStore() clears. */
         internal fun clearPairingAndPrefs(ctx: Context) {
-            SecurePairSave.forget(Store(ctx).securePairStore)
-            ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
-            ctx.getSharedPreferences("secrets", Context.MODE_PRIVATE).edit().clear().commit()
+            FixtureTeardown.cleanup(ctx)
         }
     }
 
@@ -353,7 +350,7 @@ class HapticTickTest {
  * repro of the reported behavior.
  */
 class ImmediateFlipTest {
-    @org.junit.After fun cleanSecurePairing() { ZephyrTestSeed.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
+    @org.junit.After fun cleanSecurePairing() { FixtureTeardown.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
     // Same failure-evidence rule as the sheet tests: this class failed in run
     // 45310990361 with zero captures; never leave a failure undocumented.
     @get:Rule val failureDump = FailureDumpRule()
