@@ -110,10 +110,23 @@ function Read-ConfigJson([string]$path) {
 # none remains. A stale-PID kill would leave the old instance holding the single-instance
 # mutex and answering on 8493 while the "restarted" copy silently exits.
 function Stop-HelperVerified {
-    Get-Process ZephyrVlcRemote -ErrorAction SilentlyContinue | Stop-Process -Force
+    # DIAG BRANCH ONLY (no production change, no test weakening: same kill, same 5 s bound,
+    # same throw). Capture allowlisted process role + timing to distinguish: RESTART (a new
+    # copy started after the kill), WRONG PROCESS (the survivor is a different role/parent
+    # than the copy the script started), or NOT EXITING (the same pid survives the kill).
+    Write-Host "== stop-helper pre-kill snapshot $(Get-Date -Format o) =="
+    Get-CimInstance Win32_Process -Filter "Name like '%Zephyr%'" -ErrorAction SilentlyContinue | ForEach-Object {
+        Write-Host "pre: pid=$($_.ProcessId) parent=$($_.ParentProcessId) name=$($_.Name) started=$($_.CreationDate) cmd=$($_.CommandLine)"
+    }
+    $killT0 = Get-Date
+    Get-Process ZephyrVlcRemote -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction Continue
     foreach ($i in 1..20) {
-        if (-not (Get-Process ZephyrVlcRemote -ErrorAction SilentlyContinue)) { return }
+        if (-not (Get-Process ZephyrVlcRemote -ErrorAction SilentlyContinue)) { Write-Host "stop-helper: no ZephyrVlcRemote after $($i * 250)ms"; return }
         Start-Sleep -Milliseconds 250
+    }
+    Write-Host "== stop-helper post-wait snapshot (kill issued $($killT0.ToString('o'))) =="
+    Get-CimInstance Win32_Process -Filter "Name like '%Zephyr%'" -ErrorAction SilentlyContinue | ForEach-Object {
+        Write-Host "post: pid=$($_.ProcessId) parent=$($_.ParentProcessId) name=$($_.Name) started=$($_.CreationDate) cmd=$($_.CommandLine)"
     }
     Get-Process | Where-Object { $_.ProcessName -like '*Zephyr*' } | ForEach-Object { Write-Host "leftover: $($_.ProcessName) pid=$($_.Id)" }
     throw "a helper process survived the kill"
