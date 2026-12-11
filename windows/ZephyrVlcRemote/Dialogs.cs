@@ -1,4 +1,4 @@
-// Zephyr VLC Remote: the small Windows companion for the Zephyr Android app.
+// The small Windows companion for the paired Android app.
 // It listens on the home network for mouse, scroll, zoom and keyboard commands from the
 // paired phone and plays them back with SendInput. See README.md for setup.
 using System.Diagnostics;
@@ -129,7 +129,7 @@ internal static class PopupLook
         var dlg = new DarkDialog
         {
             AutoScaleMode = AutoScaleMode.None, // sized in device pixels below (measured text is already at the screen scale)
-            Text = "Zephyr VLC Remote",
+            Text = Branding.AppName,
             FormBorderStyle = FormBorderStyle.FixedSingle,
             MaximizeBox = false, MinimizeBox = false,
             StartPosition = ownerless ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent,
@@ -196,7 +196,7 @@ internal static class ConfirmDialog
 }
 
 
-/// <summary>A one-button themed note (the Wi-Fi popup's success line).</summary>
+/// <summary>A one-button themed note (used for short confirmations).</summary>
 internal static class NoteDialog
 {
     public static void Show(IWin32Window? owner, string text)
@@ -216,7 +216,7 @@ internal static class NoteDialog
 /// feedback page: a public GitHub issue or a private form. The preview shows exactly what goes out.</summary>
 internal sealed class FeedbackDialog : Form
 {
-    private const string RepoIssues = FeedbackLinks.RepoIssues;
+    private const string RepoIssues = Branding.RepoIssues;
 
     private readonly TextBox _message;
     private readonly HelperWindow.RoundedPanel _messageFrame;
@@ -229,7 +229,7 @@ internal sealed class FeedbackDialog : Form
     public FeedbackDialog()
     {
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Zephyr VLC Remote";
+        Text = Branding.AppName;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -355,7 +355,7 @@ internal sealed class FeedbackDialog : Form
         // Long messages preview their start and keep the footer: the preview always shows
         // everything else that goes out.
         var shortMsg = msg.Length > 280 ? msg[..280] + "…" : msg;
-        _preview.Text = shortMsg + "\n\nZephyr VLC Remote PC version: " + Program.VersionText +
+        _preview.Text = shortMsg + "\n\n" + Branding.AppName + " PC version: " + Program.VersionText +
             "\nWindows version: " + OsVersion() +
             "\nDevice: PC" +
             "\n\nNothing else. No PC name, user name, Wi-Fi, phones, or paths.";
@@ -496,7 +496,7 @@ internal sealed class FeedbackDialog : Form
         var msg = Clean(_message.Text, 4000);
         var title = "Feedback: " + (msg.Length <= 60 ? msg : msg.Substring(0, 57) + "...");
         // Trim the message, never the body: the version lines always survive a long report.
-        string Body(string m) => m + "\n\nZephyr VLC Remote PC version: " + Program.VersionText + "\nWindows version: " + OsVersion();
+        string Body(string m) => m + "\n\n" + Branding.AppName + " PC version: " + Program.VersionText + "\nWindows version: " + OsVersion();
         var url = RepoIssues + "?title=" + Uri.EscapeDataString(title) + "&body=" + Uri.EscapeDataString(Body(msg));
         while (url.Length > 8000 && msg.Length > 280)
         {
@@ -509,7 +509,7 @@ internal sealed class FeedbackDialog : Form
     private string FormUrl()
     {
         var msg = Clean(_message.Text, 3000);
-        return FeedbackLinks.FormUrl(msg, Program.VersionText, OsVersion());
+        return Branding.FormUrl(msg, Program.VersionText, OsVersion());
     }
 
     private static void OpenUrl(string url)

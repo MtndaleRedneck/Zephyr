@@ -4,7 +4,7 @@ using ZephyrVlcRemote;
 namespace ZephyrVlcRemote.Tests;
 
 /// <summary>"Feedback & bugs" must open Zephyr's own destinations, never BingeMote's form.</summary>
-public class FeedbackLinksTests
+public class BrandingTests
 {
     private const string BingeMoteFormId = "1FAIpQLSeD1ytVTxoA0GgftLr5wSu2kZm1yxRwCHcOV4Pb100Lm6hLcQ";
     private const string ZephyrFormId = "1FAIpQLSdzwHtL4OAUFpffzp0WqLq99AfY0QIHrl-CPjFLTp4nL1ThuA";
@@ -12,7 +12,7 @@ public class FeedbackLinksTests
     [Fact]
     public void FormLinkIsTheZephyrFormNotBingeMote()
     {
-        var url = FeedbackLinks.FormUrl("Play button stuck", "1.0.1", "Windows 11 (build 22631)");
+        var url = Branding.FormUrl("Play button stuck", "1.0.1", "Windows 11 (build 22631)");
         Assert.StartsWith("https://docs.google.com/forms/d/e/" + ZephyrFormId + "/viewform?usp=pp_url&", url);
         Assert.DoesNotContain(BingeMoteFormId, url);
         Assert.DoesNotContain("BingeMote", url, StringComparison.OrdinalIgnoreCase);
@@ -28,7 +28,7 @@ public class FeedbackLinksTests
     [Fact]
     public void IssueLinkIsZephyrsOwnRepo()
     {
-        var url = FeedbackLinks.IssueUrl("Volume keys do nothing", "1.0.1", "Windows 10 (build 19045)");
+        var url = Branding.IssueUrl("Volume keys do nothing", "1.0.1", "Windows 10 (build 19045)");
         Assert.StartsWith("https://github.com/MtndaleRedneck/Zephyr/issues/new?title=", url);
         Assert.DoesNotContain("BingeMote", url, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(Uri.EscapeDataString("Zephyr VLC Remote PC version: 1.0.1"), url);
@@ -37,7 +37,7 @@ public class FeedbackLinksTests
     [Fact]
     public void LongIssueStaysUnderTheLinkLimitAndKeepsTheVersion()
     {
-        var url = FeedbackLinks.IssueUrl(new string('x', 4000), "1.0.1", "Windows 11 (build 22631)");
+        var url = Branding.IssueUrl(new string('x', 4000), "1.0.1", "Windows 11 (build 22631)");
         Assert.True(url.Length <= 8000, "issue link is " + url.Length + " chars");
         Assert.Contains(Uri.EscapeDataString("Windows version: Windows 11 (build 22631)"), url);
     }
