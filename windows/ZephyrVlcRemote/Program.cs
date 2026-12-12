@@ -125,7 +125,7 @@ internal static class Program
     internal static int PhonesCount { get { lock (PhonesLock) { return Phones.Count; } } }
     /// <summary>The name typed for the phone that is about to pair; consumed by a successful pairing.</summary>
     internal static string? PendingPhoneName;
-    /// <summary>Set by a paired phone's "New code" button: the entry of that phone (never connected) is replaced when the new pairing lands, whatever its name. Cleared by every other pairing start and when used.</summary>
+    /// <summary>Set by a paired phone's "Re-pair" button: the entry of that phone (never connected) is replaced when the new pairing lands, whatever its name. Cleared by every other pairing start and when used.</summary>
     internal static volatile string? PendingReplaceToken;
     /// <summary>The window re-reads the phone list on the UI thread when this fires (any thread).</summary>
     internal static Action? PhonesChanged;
