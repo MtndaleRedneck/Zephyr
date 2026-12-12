@@ -101,6 +101,8 @@ internal static class Program
         public DateTime? AdoptServedAtUtc { get; set; }
         /// <summary>In memory only, never saved: when this phone last authenticated in this run. Null = has not connected since the app started.</summary>
         public DateTime? LastSeenUtc { get; set; }
+        /// <summary>Pairing invalidated by an update (BingeMote's reset case). Zephyr has no pre-secure pairings, so nothing sets this yet; the shared row code reads it on both apps.</summary>
+        public bool NeedsRepair { get; set; }
     }
 
     /// <summary>True for the names the app hands out itself ("Phone 2", "My phone"). Two different phones can share one, so a default name never replaces an older entry.</summary>
