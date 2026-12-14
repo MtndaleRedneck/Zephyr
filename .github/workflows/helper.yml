@@ -63,12 +63,13 @@ jobs:
         shell: pwsh
         run: |
           dotnet publish windows/ZephyrVlcRemote/ZephyrVlcRemote.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true "-p:CaptureHook=true" -o windows/ZephyrVlcRemote/shot
-          foreach ($m in @('default','pairing','broken-store')) {
+          foreach ($m in @('default','pairing','broken-store','repair')) {
             $env:ZEPHYR_VLC_REMOTE_WINDOW_SHOT = "$PWD\shot-$m.png"
             $env:ZEPHYR_VLC_REMOTE_WINDOW_SHOT_MODE = $m
             $p = Start-Process -FilePath windows/ZephyrVlcRemote/shot/ZephyrVlcRemote.exe -ArgumentList '--window-shot' -PassThru
             if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "compressed exe did not finish the $m render in 60s" }
-            if (-not (Test-Path "shot-$m.png")) { throw "no $m render produced" }
+            if ($p.ExitCode -ne 0 -or -not (Test-Path "shot-$m.png")) { throw "no valid $m render produced" }
+            if ($m -eq 'repair' -and -not (Test-Path "shot-repair.state.txt")) { throw 'No Re-pair pixel verification record' }
           }
           Get-ChildItem shot-*.png | Select-Object Name, Length
           $env:BINGEMOTE_DIALOG_SHOTS = "$PWD"
@@ -79,10 +80,12 @@ jobs:
             if (-not (Test-Path "dialog-$name.png")) { throw "Missing native dialog capture: $name" }
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
         with:
           name: helper-window-shots
           path: |
             shot-*.png
+            shot-repair.state.txt
             dialog-*.png
             dialog-key-*.txt
           retention-days: 1

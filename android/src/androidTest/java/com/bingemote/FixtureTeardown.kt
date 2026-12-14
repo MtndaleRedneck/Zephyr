@@ -13,6 +13,26 @@ object FixtureTeardown {
      *  left behind. Kept in ZephyrTestSeed, which owns the real save/clear protocol. */
     fun cleanup(ctx: android.content.Context) = ZephyrTestSeed.cleanup(ctx)
 
+    /** Playback fixtures need both the pairing and residual preferences reset before starting. */
+    fun resetPlayback(ctx: android.content.Context) {
+        cleanup(ctx)
+        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        ctx.getSharedPreferences("secrets", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    const val pcHelperTokenHeader = "X-Zephyr-VLC-Remote-Token"
+    const val pcHelperName = "Zephyr VLC Remote"
+    val settingsTopText = "Connected Sources"
+    fun seedDeadHelper(store: Store, port: Int) =
+        ZephyrTestSeed.seedHelper(store, "127.0.0.1", port, token = "b3".repeat(32))
+    fun settingsScrollDiagnostics(text: String) {
+        Triage.tree("settings never scrolled")
+        Triage.freshProbe("settings scroll", text)
+    }
+
+    fun setupPairedPcFixture(intent: android.content.Intent) {
+        intent.putExtra("demopaired", "true")
+    }
     /** Zephyr's configured gate for the plain seed: a Secure helper pairing through the
      *  real save protocol, pointed at a dead port - Zephyr is configured only with a
      *  Secure pairing (Store.isConfigured); VLC itself is driven by each class's stub.

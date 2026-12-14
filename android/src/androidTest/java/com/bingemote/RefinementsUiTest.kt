@@ -20,7 +20,7 @@ class RefinementsUiTest {
         val i = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .putExtra("screen", screen).putExtra("pcdemo", "true").putExtra("statuscase", "cur-g")
-        if (paired) i.putExtra("demopaired", "true")   // the rig's paired state; a fake token is not a real pairing and is now shown honestly as not connected
+        if (paired) FixtureTeardown.setupPairedPcFixture(i)
         ctx.startActivity(i)
     }
     @Test fun yourPcUnpairedIsHonest() {
@@ -43,41 +43,38 @@ class RefinementsUiTest {
         assertTrue(caption.visibleBounds.right <= device.displayWidth)
         assertTrue(button.visibleBounds.top > caption.visibleBounds.bottom)
         assertTrue(device.hasObject(By.text("Only needed for a new phone, or if this phone was removed on the PC.")))
+        val reminder = device.findObject(By.text("Phone can't connect?"))
+        assertNotNull("missing connection reminder", reminder)
+        assertTrue("connection reminder belongs below the action", reminder.visibleBounds.top > button.visibleBounds.bottom)
+        assertNotNull(device.findObject(By.text("Check that your phone and PC are on the same Wi-Fi and that the app is open on the PC.")))
         device.takeScreenshot(File(ctx.getExternalFilesDir(null), "bm-refinements-yourpc.png"))
         button.click()
         assertTrue("Pair again lost action", device.wait(Until.hasObject(By.text("Find your PC")), 30000))
         device.takeScreenshot(File(ctx.getExternalFilesDir(null), "bm-refinements-after-pair-tap.png"))
     }
-    @Test fun oldRingPreferenceRemovedAndFlashPreserved() {
+    @Test fun lookAndFeelCombinesAccentAndSwitchesWithoutFlashSelector() {
         val prefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        for (value in listOf("ring", "fills", "unknown")) {
-            prefs.edit().putString("cancelStyle", value).putInt("buttonFlash", 0).commit()
-            val store = Store(ctx)
-            assertFalse(prefs.contains("cancelStyle"))
-            assertEquals(0, store.buttonFlash)
-        }
+        prefs.edit().putString("cancelStyle", "ring").putInt("buttonFlash", 0).commit()
+        Store(ctx)
+        assertFalse("old ring preference was not retired", prefs.contains("cancelStyle"))
+        assertFalse("old flash preference was not retired", prefs.contains("buttonFlash"))
         launch("settings")
-        // Scan with a deadline instead of a fixed swipe count: a loaded CI emulator
-        // can need many seconds just to compose the screen before scrolling helps.
         val deadline = System.currentTimeMillis() + 30000
-        while (!FreshUi.has("Button flash") && System.currentTimeMillis() < deadline) {
-            device.swipe(device.displayWidth/2, device.displayHeight*4/5, device.displayWidth/2, device.displayHeight/3, 30)
+        val expected = listOf("Look & feel", "Accent color", "Vibrate on press",
+            "Notification shade controls", "Show volume on PC screen")
+        val seen = mutableListOf<String>()
+        while (System.currentTimeMillis() < deadline) {
+            for (retired in listOf("Feel", "Button flash", "All buttons", "Skip rings only", "Cancel button style")) {
+                assertFalse("Retired control still visible: $retired", FreshUi.has(retired))
+            }
+            expected.mapNotNull { label -> device.findObject(By.text(label))?.let { label to it.visibleBounds.top } }
+                .sortedBy { it.second }.forEach { (label, _) -> if (label !in seen) seen += label }
+            if (seen.size == expected.size && FreshUi.has("Phone can't connect?")) break
+            device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 5,
+                device.displayWidth / 2, device.displayHeight * 3 / 5, 20)
             Thread.sleep(300)
         }
-        if (!FreshUi.has("Button flash")) {
-            Triage.tree("settings never showed Button flash"); Triage.freshProbe("button flash", "Button flash")
-        }
-        assertTrue("Button flash removed", FreshUi.has("Button flash"))
-        // The label can land at the very bottom edge, so keep scrolling until its options are on screen too.
-        val optionsDeadline = System.currentTimeMillis() + 15000
-        while (!device.hasObject(By.text("Skip rings only")) && System.currentTimeMillis() < optionsDeadline) {
-            device.swipe(device.displayWidth/2, device.displayHeight*4/5, device.displayWidth/2, device.displayHeight*3/5, 20)
-            Thread.sleep(300)
-        }
-        assertFalse("retired selector remains", device.hasObject(By.text("Cancel button style")))
-        assertTrue(device.hasObject(By.text("Skip rings only")))
-        device.swipe(device.displayWidth/2, device.displayHeight*4/5, device.displayWidth/2, device.displayHeight*3/5, 20)
-        Thread.sleep(300)
+        assertEquals("Accent controls should precede the three switches", expected, seen)
         device.takeScreenshot(File(ctx.getExternalFilesDir(null), "bm-refinements-settings.png"))
     }
 }

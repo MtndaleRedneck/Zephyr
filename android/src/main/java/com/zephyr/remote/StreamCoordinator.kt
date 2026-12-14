@@ -36,7 +36,7 @@ object StreamCoordinator {
     fun receiverState(): StreamIdlePolicy.PlayerState {
         val targets = servedReceivers.toList()
         if (targets.isEmpty()) return StreamIdlePolicy.PlayerState.UNKNOWN
-        val states = targets.map { runCatching { it.state() }.getOrDefault(StreamIdlePolicy.PlayerState.UNKNOWN) }
+        val states = targets.map { runCatching { StreamIdlePolicy.mapState(it.state()) }.getOrDefault(StreamIdlePolicy.PlayerState.UNKNOWN) }
         return if (states.all { it == StreamIdlePolicy.PlayerState.STOPPED_OR_ENDED }) StreamIdlePolicy.PlayerState.STOPPED_OR_ENDED else StreamIdlePolicy.PlayerState.UNKNOWN
     }
 
@@ -77,7 +77,8 @@ object StreamCoordinator {
         catch (e: IllegalStateException) { if (cont.isActive) cont.resumeWithException(IllegalStateException("stream service could not start")); return@suspendCancellableCoroutine }
         if (!app.bindService(intent, conn, Context.BIND_AUTO_CREATE)) {
             runCatching { app.unbindService(conn) }
-            app.stopService(intent)
+            // No bound server means no ownership to stop a possibly shared service.
+            // A newly started idle service has its own never-served watchdog.
             cont.resumeWithException(IllegalStateException("stream service bind failed"))
         }
         cont.invokeOnCancellation { runCatching { app.unbindService(conn) } }
@@ -90,13 +91,13 @@ object StreamCoordinator {
         return url to subtitles.indices.map { "${bound.server.baseUrl}/$id/sub/$it" }
     }
 
-    /** After a failed start (bind, handoff or play): end the service this tap started so no "Serving a movie to your PC"
-     *  notification outlives it. An earlier real stream is never cut off: a bound server that already served, or has an open
-     *  stream, keeps running. Call after [release] so the stop is not held back by this tap's own binding. */
-    fun stopAfterFailedStart(context: Context, bound: Bound?) {
-        if (bound != null && (bound.server.servedAny || bound.server.openStreams.get() > 0 || bound.server.awaitingFirstFetch)) return
+    /** End an idle failed start, but never while a validated handoff or first fetch needs the server. Call after [release]. */
+    fun stopAfterFailedStart(context: Context, bound: Bound) {
         val app = context.applicationContext
-        app.stopService(Intent(app, StreamService::class.java))
+        val server = bound.server
+        server.handoffGate.stopIfIdle({ !server.servedAny && server.openStreams.get() == 0 && !server.awaitingFirstFetch }) {
+            app.stopService(Intent(app, StreamService::class.java))
+        }
     }
 
     fun release(context: Context, bound: Bound) {

@@ -20,23 +20,18 @@ class AutomaticOnlySetupTest {
         const val SETUP_TITLE = "Find your PC"
         const val SCROLL_VIEW_CLASS = "android.widget.ScrollView"
         const val PAIR_CODE_LABEL = "Code from your PC"
-        const val PAIR_CARD_BODY = "Enter the code Zephyr VLC Remote is showing on your PC"
+        const val PAIR_CARD_BODY = "Enter the code ${FixtureTeardown.pcHelperName} is showing on your PC"
         const val DEMO_PC_ROW = "MY-PC  ("
     }
     // Failure evidence: registered like the sibling UI test classes. failed()
     // writes bm-dump-<method>.{png,uix,txt} + the paired bm-dump2-* recurrence
-    // capture to getExternalFilesDir on ANY failure, including the hide asserts
+    // capture to getExternalFilesDir on ANY failure - including the hide asserts
     // below, which have no capture of their own (the *-fail files cover only the
-    // reveal asserts). scripts/instrumented.sh pulls these names on a failed suite.
+    // reveal asserts). Both CI scripts clear and pull exactly these names.
     @get:Rule val failureDump = FailureDumpRule()
-    // Interval bound: FailureDumpRule.starting() runs before this @Before and fails the test on any ANR dialog that is not the
-    // exact Pixel Launcher identity. This Wait click only runs after the rule passed, so an ANR dialog that appears in the gap
-    // between the rule and this line, or any other node labelled "Wait", can still be tapped. Bounded, not proven away.
-    @org.junit.Before fun dismissSystemDialogs() {
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val wait = device.findObject(By.text("Wait"))
-        wait?.click()
-        device.waitForIdle()
+    // FailureDumpRule handles only the identified launcher dialog. Never click an arbitrary Wait.
+    @org.junit.Before fun waitForIdle() {
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).waitForIdle()
     }
 
     @Test fun updateSuccessSharesVersionRowAndExpires() {

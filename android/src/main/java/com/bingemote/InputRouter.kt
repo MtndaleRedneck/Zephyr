@@ -28,9 +28,29 @@ object InputRouter {
         { t -> ZephyrClient.inputMove(t, dx.toDouble(), dy.toDouble()) },
         { HelperClient.move(remote.liveHost, remote.livePort, remote.liveToken, dx, dy) })
 
-    fun button(remote: RemoteState, button: String, down: Boolean) = routed(remote.store,
-        { t -> ZephyrClient.inputButton(t, button, down) },
-        { HelperClient.button(remote.liveHost, remote.livePort, remote.liveToken, button, down) })
+    internal data class ButtonTap(val source: Source, val helperGeneration: Long, val player: Store.ZephyrTarget?)
+
+    internal fun buttonTap(s: Store): ButtonTap {
+        val source = s.selectedSource
+        return ButtonTap(source, s.pairingGeneration, if (source == Source.ZEPHYR) s.peekZephyrTarget() else null)
+    }
+
+    private fun captureButtonOwner(s: Store, tap: ButtonTap): ((String, Boolean) -> Boolean)? {
+        if (s.selectedSource != tap.source) return null
+        return when (tap.source) {
+            Source.ZEPHYR -> heldQueuedPlayer(tap.player, s.peekZephyrTarget())?.let { player ->
+                { button, down -> ZephyrClient.inputButton(player, button, down); true }
+            }
+            Source.VLC -> s.folderPickerRecord()?.takeIf { it.second == tap.helperGeneration }?.first?.let { record ->
+                { button, down -> HelperClient.buttonHeld(record, button, down) }
+            }
+        }
+    }
+
+    internal fun button(remote: RemoteState, epoch: Long, button: String, down: Boolean, tap: ButtonTap? = null) =
+        remote.mouseButtonOwners.send(epoch, button, down) {
+            captureButtonOwner(remote.store, requireNotNull(tap) { "A queued press needs its tap owner." })
+        }
 
     fun scroll(remote: RemoteState, dy: Float) = routed(remote.store,
         { t -> ZephyrClient.inputScroll(t, dy.toDouble()) },
@@ -47,4 +67,10 @@ object InputRouter {
     fun typeText(remote: RemoteState, text: String) = routed(remote.store,
         { t -> ZephyrClient.inputType(t, text) },
         { HelperClient.typeText(remote.liveHost, remote.livePort, remote.liveToken, text) })
+}
+
+/** A queued down either keeps its original whole Player, or sends nothing. */
+internal fun heldQueuedPlayer(held: Store.ZephyrTarget?, current: Store.ZephyrTarget?): Store.ZephyrTarget? {
+    if (held == null) throw IOException("Zephyr PC isn't paired yet - pair it in Settings > Connected Sources.")
+    return held.takeIf { it.same(current) }
 }

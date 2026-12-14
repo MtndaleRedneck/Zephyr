@@ -95,6 +95,39 @@ class StreamServiceLifecycleTest {
         }
     }
 
+    /** Use the same failed-start cleanup the Movies screen invokes after a possibly sent handoff. */
+    @Test fun inFlightAndAmbiguousVlcHandoffKeepServing() {
+        WifiReadiness.require(context)
+        val stop = Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP)
+        context.startService(stop)
+        assertTrue(waitUntil(8000) { !serviceRunning() })
+        val bound = runBlocking { StreamCoordinator.bind(context) }
+        try {
+            assertFalse(bound.server.servedAny)
+            assertEquals(0, bound.server.openStreams.get())
+            assertFalse(bound.server.awaitingFirstFetch)
+            StreamCoordinator.release(context, bound)
+            assertTrue(bound.server.handoffGate.admit())
+            try {
+                StreamCoordinator.stopAfterFailedStart(context, bound)
+                Thread.sleep(1000)
+                assertTrue("service stopped during in-flight handoff", serviceRunning())
+                bound.server.armAwaitingFirstFetch()
+            } finally { bound.server.handoffGate.finish() }
+            StreamCoordinator.stopAfterFailedStart(context, bound)
+            Thread.sleep(1500) // let an erroneous stopService complete before checking
+            assertTrue("service stopped before a possibly accepted handoff could fetch", serviceRunning())
+            assertTrue("ambiguous handoff must preserve first-fetch grace", bound.server.awaitingFirstFetch)
+            bound.server.awaitingFirstFetchUntil = System.currentTimeMillis() - 1
+            // An unrelated later local failure must not re-arm an expired grace.
+            StreamCoordinator.stopAfterFailedStart(context, bound)
+            assertTrue("expired grace must not prevent cleanup", waitUntil(10000) { !serviceRunning() })
+        } finally {
+            context.startService(stop)
+            assertTrue(waitUntil(10000) { !serviceRunning() })
+        }
+    }
+
     /** A successful attempt awaiting its first fetch keeps the service alive through a later failed tap; it expires on its own. */
     @Test fun failedStartKeepsAServiceAwaitingItsFirstFetch() {
         WifiReadiness.require(context)

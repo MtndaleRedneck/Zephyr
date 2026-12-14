@@ -21,12 +21,14 @@ class SourceSwitchGuardTest {
     }
 
     @Test fun `queued subtitle load rechecks the selected source`() {
-        assertTrue(src("RemoteState.kt").contains("warningKey != subtitleWarningKey || store.selectedSource != Source.VLC"))
+        val body = src("RemoteState.kt").substringAfter("fun loadSubtitleFile(").substringBefore("fun pickSubtitle(")
+        assertTrue(body.contains("store.selectedSource == Source.VLC && vlcSourceEpoch == sourceEpoch"))
+        assertTrue(body.indexOf("if (!isCurrent())") in 0 until body.indexOf("HelperClient.loadSubtitle("))
     }
 
     @Test fun `source switch invalidates subtitle counters and folder`() {
         val b = body(src("RemoteState.kt"), "fun selectSource(")
-        for (t in listOf("subtitleRequest++", "subtitleListRequest++", "subtitleFolder = null", "subtitleListInFlight = false"))
+        for (t in listOf("vlcSourceEpoch++", "subtitleRequest++", "subtitleListRequest++", "subtitleFolder = null", "subtitleListFlight.invalidate()"))
             assertTrue(t, b.contains(t))
     }
 }

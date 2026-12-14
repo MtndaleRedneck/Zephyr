@@ -114,12 +114,57 @@ public class SaveTransactionTests : IDisposable
     }
 
     [Fact]
+    public void SelectedReplacementKeepsAnUnrelatedEntryWithTheSameName()
+    {
+        Program.AddPhoneAndPersist("tok-selected", "Phone 2");
+        Program.AddPhoneAndPersist("tok-other", "Phone 2");
+        Program.PendingReplaceToken = "tok-selected";
+        try
+        {
+            Program.AddPhoneAndPersist("tok-new", "ignored name");
+            Assert.Equal(new[] { "tok-new", "tok-other" }, TokensOnDisk());
+            Assert.Equal(new[] { "tok-new", "tok-other" }, Program.PhonesSnapshot().Select(p => p.Token));
+            Assert.All(Program.PhonesSnapshot(), p => Assert.Equal("Phone 2", p.Name));
+        }
+        finally { Program.PendingReplaceToken = null; }
+    }
+
+    [Fact]
+    public void FailedSelectedReplacementKeepsBothOriginalEntriesAndCanRetry()
+    {
+        Program.AddPhoneAndPersist("tok-first", "Phone 2");
+        Program.AddPhoneAndPersist("tok-selected", "Phone 2");
+        var before = File.ReadAllBytes(Program.ConfigPath);
+        Program.PendingReplaceToken = "tok-selected";
+        try
+        {
+            new FileInfo(Program.ConfigPath).IsReadOnly = true;
+            try
+            {
+                Assert.ThrowsAny<Exception>(() => Program.AddPhoneAndPersist("tok-new", null));
+                Assert.Equal(before, File.ReadAllBytes(Program.ConfigPath));
+                Assert.Equal(new[] { "tok-first", "tok-selected" }, Program.PhonesSnapshot().Select(p => p.Token));
+                Assert.Equal("tok-selected", Program.PendingReplaceToken);
+            }
+            finally { new FileInfo(Program.ConfigPath).IsReadOnly = false; }
+            Program.AddPhoneAndPersist("tok-new", null);
+            Assert.Equal(new[] { "tok-first", "tok-new" }, TokensOnDisk());
+            Assert.Null(Program.PendingReplaceToken);
+        }
+        finally { Program.PendingReplaceToken = null; }
+    }
+
+    [Fact]
     public void NewCodeNeverReplacesAPhoneThatHasConnected()
     {
         Program.AddPhoneAndPersist("tok-seen", "Phone 3");
         lock (Program.PhonesLock) { Program.Phones.Single(p => p.Token == "tok-seen").LastSeenUtc = DateTime.UtcNow.AddMinutes(-5); }
         Program.PendingReplaceToken = "tok-seen";
-        Program.AddPhoneAndPersist("tok-new", "Phone 3");
-        Assert.Equal(new[] { "tok-new", "tok-seen" }, TokensOnDisk().OrderBy(t => t, StringComparer.Ordinal).ToArray());
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => Program.AddPhoneAndPersist("tok-new", "Phone 3"));
+            Assert.Equal(new[] { "tok-seen" }, TokensOnDisk());
+        }
+        finally { Program.PendingReplaceToken = null; }
     }
 }

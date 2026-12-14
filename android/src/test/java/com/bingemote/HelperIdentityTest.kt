@@ -1,15 +1,27 @@
 package com.bingemote
 
-import org.junit.Assert.assertEquals
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
-/** The phone only ever talks the Zephyr VLC Remote identity - its own discovery port
- *  (8491) and HTTPS port (8493) - so a BingeMote install on the same PC is never
- *  discovered, paired with, or driven by this app. */
 class HelperIdentityTest {
-    @Test
-    fun helperPortsAreZephyrOwn() {
+    @Test fun helperPortsAndDiscoveryIdentityStayProductSpecific() {
         assertEquals(8493, HelperClient.DEFAULT_PORT)
         assertEquals(8491, HelperClient.DISCOVERY_PORT)
+        assertEquals("ZEPHYR_VLC_REMOTE_HERE_V1", HelperClient.REPLY_MAGIC)
+    }
+
+    @Test fun helperSendsOnlyItsOwnHeader() {
+        TlsFixture().use { fixture ->
+            val restore = fixture.install()
+            try {
+                fixture.server.enqueue(MockResponse().setBody("{}"))
+                HelperClient.configHeld(fixture.credential())
+                val request = fixture.server.takeRequest(3, TimeUnit.SECONDS)!!
+                assertEquals(fixture.token, request.getHeader("X-Zephyr-VLC-Remote-Token"))
+                assertNull(request.getHeader("X-BingeMote-Token"))
+            } finally { restore() }
+        }
     }
 }

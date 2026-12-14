@@ -17,7 +17,7 @@ namespace ZephyrVlcRemote;
 internal static class FirewallSetup
 {
     /// <summary>First line of the firewall.ok marker. Bump when the required shape changes.</summary>
-    internal const string MarkerVersion = "v4";   // v3: HTTPS listener reservation plus certificate identity and sslcert bindings
+    internal const string MarkerVersion = "v4";   // Current firewall shape and HTTPS identity verification
 
     /// <summary>Who the port's URL reservation belongs to.</summary>
     internal enum AclOwnership { None, Ours, Legacy, Foreign }
@@ -345,7 +345,9 @@ internal static class FirewallSetup
     public static bool RulesHaveCurrentShape()
     {
         // Our own journaled-shape rules read Exact by live read. This says nothing about OTHER rules (older builds' broader ones may still exist): see ReportOtherRules.
-        return ZephyrLifecycle.ZephyrRules.AllExact(ExpectedSpecs(Environment.ProcessPath ?? ""));
+        var rules = ZephyrLifecycle.ZephyrRules.ReadAll(ExpectedSpecs(Environment.ProcessPath ?? ""));
+        if (rules.Values.Any(v => v == ZephyrLifecycle.RuleState.Unreadable)) LastReadFailed = true;
+        return rules.Values.All(v => v == ZephyrLifecycle.RuleState.Exact);
     }
 
     /// <summary>Four rules (Private LocalSubnet, Public LocalSubnet4) per port: TCP is System (http.sys), UDP is this exe. VLC gets no rule: it binds 127.0.0.1 and the helper relays for the phone.</summary>
@@ -542,35 +544,13 @@ internal static class FirewallSetup
     /// never be overwritten. EXACT whole-descriptor equality on both sides: a multi-ACE
     /// descriptor that merely CONTAINS our user or an Everyone ACE is foreign (round-9
     /// T4), and SDDL aliases (WD, LA, SY) normalize through the parser, never substrings.</summary>
-    internal static AclOwnership ClassifySddl(string? sddl, string? sid)
-    {
-        if (string.IsNullOrWhiteSpace(sddl)) return AclOwnership.Foreign;
-        string normalized;
-        try
+    internal static AclOwnership ClassifySddl(string? sddl, string? sid) =>
+        ReservationSddl.Classify(sddl, sid) switch
         {
-            normalized = new System.Security.AccessControl.RawSecurityDescriptor(sddl)
-                .GetSddlForm(System.Security.AccessControl.AccessControlSections.All);
-        }
-        catch { return AclOwnership.Foreign; }
-        if (sid != null)
-        {
-            try
-            {
-                var ours = new System.Security.AccessControl.RawSecurityDescriptor("D:(A;;GX;;;" + sid + ")")
-                    .GetSddlForm(System.Security.AccessControl.AccessControlSections.All);
-                if (normalized == ours) return AclOwnership.Ours;
-            }
-            catch { }
-        }
-        try
-        {
-            var legacy = new System.Security.AccessControl.RawSecurityDescriptor("D:(A;;GX;;;WD)")
-                .GetSddlForm(System.Security.AccessControl.AccessControlSections.All);
-            if (normalized == legacy) return AclOwnership.Legacy;
-        }
-        catch { }
-        return AclOwnership.Foreign;
-    }
+            ReservationSddl.Ownership.Ours => AclOwnership.Ours,
+            ReservationSddl.Ownership.Legacy => AclOwnership.Legacy,
+            _ => AclOwnership.Foreign,
+        };
 
     /// <summary>Classifies the port's LIVE reservation. A reservation that exists but
     /// cannot be read or parsed is Foreign, never None (round-9 N9-3: the netsh-text
