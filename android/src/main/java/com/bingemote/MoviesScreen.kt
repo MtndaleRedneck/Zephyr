@@ -68,10 +68,9 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     var items by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
     // The last good PC listing (rows + path): switching back to the PC tab shows THESE while
     // the fresh load runs, instead of a full-screen "Loading...".
-    var pcCache by remember { mutableStateOf<Pair<List<BrowseItem>, String>?>(null) }
+    var pcCache by remember { mutableStateOf<ZephyrMoviesCache?>(null) }
     // One-shot signal consumed by the LaunchedEffect after load()'s declaration (local
     // functions can only reference locals declared above them, and load is declared later).
-    var pairingChangedReload by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     // Orders loader results: a superseded load must not write items/path/loading/error (see LoadGate).
@@ -111,7 +110,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     // compared to the (absolute) VLC folder (teardown C4).
     var zephyrAtRoot by remember { mutableStateOf(true) }
     // Remembered (C17): a recomposition must not force a folder refetch mid-browse.
-    var zephyrFolder by remember { mutableStateOf<String?>(null) }
+    var zephyrFolder by remember { mutableStateOf<Pair<Store.ZephyrTarget, String>?>(null) }
     // In-flight guard: a double-tap must not start two movies (two VLCs, two soundtracks).
     var starting by remember { mutableStateOf(demoStarting && BuildConfig.DEBUG) }
     // The row the spinner sits on while the PC starts that movie (no text, just the spinner).
@@ -120,6 +119,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     var listedZ by remember { mutableStateOf<Store.ZephyrTarget?>(null) }   // Zephyr listing: the Player the list came from
     var listedVlc by remember { mutableStateOf<Store.HelperVlcSnapshot?>(null) }   // direct-VLC listing: the whole target it came from
     var listedTok by remember { mutableStateOf<String?>(null) }
+    var listedVlcGeneration by remember { mutableStateOf<Long?>(null) }
     // PC unreachable: the same state the home hero reads. The approved Movies design shows
     // the orange reconnect banner under the header and reloads by itself when the PC is back.
     val lost = !remote.pcReachable && !remote.expectingVlc
@@ -131,50 +131,74 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         )
     }
 
+    var pairingChangedReload by remember { mutableStateOf(false) }
+
+    /** The shown PC listing belongs to the source and pairing it was loaded under: a re-pair
+     *  or a source change since makes every shown item the OLD PC's path (same guard as
+     *  the sibling app's Movies tab). */
+    fun listingPairingStale(): Boolean {
+        val wantZephyr = remote.store.selectedSource == Source.ZEPHYR
+        return when {
+            wantZephyr != viaZephyr -> true   // the listing came from the other source entirely
+            viaZephyr -> listedZ?.same(remote.store.zephyrTarget()) != true
+            listedVlcGeneration != null && listedVlcGeneration != remote.store.pairingGeneration -> true
+            viaHelper -> listedTok != null && listedTok != remote.store.helperEndpoint().token
+            else -> listedVlc != null && !remote.store.helperVlcSnapshot().sameTarget(listedVlc)
+        }
+    }
+
+    /** A stale listing is never shown on the new PC: drop it and reload from the current
+     *  pairing's root instead (the same self-refresh the reconnect banner does). */
+    fun reloadAfterPairingChange() {
+        error = "The pairing changed. Reloading the folder from the current PC."
+        items = emptyList()
+        pcCache = null
+        scrollStack.clear()
+        resumeAsk = null
+        pairingChangedReload = true   // consumed by the LaunchedEffect below load()
+    }
+
     /** Ask the PC to play a movies-folder file. resume: null = ask if a saved place
      * exists; true = resume; false = start over. */
-    fun startPlay(relPath: String, resume: Boolean?) {
+    fun startPlay(relPath: String, resume: Boolean?, resumeGeneration: Long? = null) {
         if (starting) return
-        // Only the Zephyr branch can fail here and it takes no pairing lock; the VLC snapshot is taken on the IO thread below (playMovie).
-        if (remote.store.selectedSource == Source.ZEPHYR) { try { StreamTarget.capture(remote.store) } catch (e: Exception) { error = e.message; return } }
+        if (listingPairingStale()) { reloadAfterPairingChange(); return }
+        val tapGen = listedVlcGeneration ?: run { reloadAfterPairingChange(); return }
+        if (resumeGeneration != null && resumeGeneration != tapGen) { reloadAfterPairingChange(); return }
+        val playTok = listedTok
+        fun isCurrent() = remote.store.pairingGeneration == tapGen && remote.store.selectedSource == Source.VLC
         starting = true
-        val playTok = if (remote.store.selectedSource == Source.ZEPHYR) null else listedTok
         scope.launch(Dispatchers.IO) {
             try {
-                val snap = remote.store.helperVlcSnapshot()   // helper target and VLC credentials from one consistent read
-                val ep = snap.endpoint
-                if (playTok != null && ep.token != playTok) {   // re-paired since the list loaded: nothing is sent
-                    withContext(Dispatchers.Main) { error = "The PC changed since this list loaded. Open Movies again." }
+                val target = remote.store.moviePlayTarget(tapGen)
+                if (target == null || !isCurrent() || target.record.token != playTok) {
+                    withContext(Dispatchers.Main) {
+                        if (listedVlcGeneration == tapGen && remote.store.selectedSource == Source.VLC) reloadAfterPairingChange()
+                    }
                     return@launch
                 }
-                val resp = HelperClient.playMovie(
-                    ep.host, ep.port, ep.token, relPath,
-                    snap.vlcPort, snap.vlcPassword, fullscreen = true, resume = resume,
-                )
-                // Screen was dark: the tap only woke the PC. Nothing else happens - the
-                // press sink was the feedback, and the next tap plays normally.
-                if (resp.optBoolean("woke", false)) return@launch
-                val ask = resp.optJSONObject("ask")
-                if (ask != null) {
-                    withContext(Dispatchers.Main) {
-                        resumeAsk = ResumeAsk(relPath, ask.optLong("position", 0), ask.optLong("length", 0))
-                    }
-                } else {
-                    remote.expectVlcStarting()
-                    remote.retry()
-                    withContext(Dispatchers.Main) { onBack() }
-                }
-            } catch (e: HelperClient.BadToken) {
-                // A revoked pairing is never "the movie failed": route to pair-again and
-                // say so (round-8 N-5).
+                val outcome = VlcMovieRequest.play(target, relPath, resume)
+                if (outcome == VlcMovieRequest.Outcome.Woke) return@launch
                 withContext(Dispatchers.Main) {
-                    remote.onHelperBadToken()
-                    error = e.message ?: "The PC rejected the pairing token."
+                    if (isCurrent()) {
+                        if (outcome is VlcMovieRequest.Outcome.Resume) {
+                            resumeAsk = ResumeAsk(relPath, outcome.position, outcome.length, tapGen)
+                        } else {
+                            remote.expectVlcStarting()
+                            remote.retry()
+                            onBack()
+                        }
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // Typed phone-safe wording (Unreachable, ConnectTimeout) passes through; a
-                // raw exception message (e.g. a JSON parse error) is never shown (round-7 S6-2).
-                withContext(Dispatchers.Main) { error = e.message?.takeIf { e is HelperClient.Unreachable || e is HelperClient.ConnectTimeout } ?: "The PC could not start the movie." }
+                withContext(Dispatchers.Main) {
+                    if (isCurrent()) {
+                        if (e is HelperClient.BadToken) remote.onHelperBadToken()
+                        error = moviePlayFailure(e)
+                    }
+                }
             } finally { starting = false }
         }
     }
@@ -187,16 +211,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     fun show(raw: List<BrowseItem>, dir: String, helperAtRoot: Boolean, restore: Pair<Int, Int>? = null) {
         // Locked to the assigned folder: no "up" once we are standing on it. The helper's
         // listing has no ".." row of its own, so make one from the relative path.
-        val up = when {
-            atRoot(dir) || helperAtRoot -> emptyList()
-            // The Zephyr player's list has no ".." rows: make one from the relative path,
-            // like the helper path does.
-            viaHelper || viaZephyr -> listOf(BrowseItem(name = "..", isDir = true, path = dir.substringBeforeLast('\\', ""), uri = "", sizeBytes = 0L))
-            else -> raw.filter { it.name == ".." }
-        }
-        val dirs = raw.filter { it.isDir && it.name != ".." }
-        val files = raw.filter { !it.isDir && isVideoFile(it.name) }
-        items = up + dirs + files
+        items = movieFolderRows(raw, dir, atRoot(dir) || helperAtRoot, relative = viaHelper || viaZephyr)
         path = dir
         loading = false
         scope.launch {
@@ -276,7 +291,9 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         if (starting) return
         askStreamNotifPermissionOnce()
         val toZephyr = remote.store.selectedSource == Source.ZEPHYR
-        if (toZephyr && remote.store.zephyrTarget() == null) {
+        val sourceEpoch = remote.vlcSourceEpoch
+        val playerTap = if (toZephyr) remote.store.zephyrTarget() else null
+        if (toZephyr && playerTap == null) {
             error = "Not paired with the Zephyr Player yet."
             return
         }
@@ -287,38 +304,60 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             error = "The PC isn't connected. Connect, then pick the movie."
             return
         }
+        val tapGen = remote.store.pairingGeneration
         starting = true
         scope.launch(Dispatchers.IO) {
-            var serviceStarted = false
             var bound: StreamCoordinator.Bound? = null
             try {
-                val receiver = StreamTarget.capture(remote.store)   // locked pairing read stays off Main; same failure message via the catch below
+                fun checkPlayerTap() {
+                    if (playerTap != null) requireHeldMoviePlayer(playerTap, remote, sourceEpoch)
+                }
+                checkPlayerTap()
+                var admitPlayerHandoff: () -> Unit = { error("Player handoff is not bound") }
+                val receiver = if (playerTap != null) playerStreamTarget(playerTap) {
+                    checkPlayerTap()
+                    admitPlayerHandoff()
+                } else captureProductStreamTarget(remote.store)
+                if (receiver.isPlayer != toZephyr ||
+                    (!toZephyr && remote.store.pairingGeneration != tapGen)) {
+                    throw java.io.IOException("The pairing changed while that was starting. Try again.")
+                }
                 bound = StreamCoordinator.bind(context)
-                serviceStarted = true
                 try {
                     val movieUri = Uri.parse(item.uri)
                     val (url, subs) = StreamCoordinator.handoff(bound, movieUri, item.name, phoneSubs[item.uri] ?: emptyList())
                     // The name rides along so the PC can ask VLC to show it (:meta-title):
                     // for a file without an embedded title tag, VLC's window shows his saved
                     // file name instead of the relay id.
-                    StreamTarget.play(receiver, url, subs, item.name)
+                    val server = bound.server
+                    val admission = MovieStreamAdmission(server.handoffGate, server::armAwaitingFirstFetch)
+                    admitPlayerHandoff = admission::admit
+                    admission.play({ !server.servedAny }) {
+                        StreamTarget.play(receiver, url, subs, item.name) {
+                            if (remote.store.selectedSource != Source.VLC || remote.store.pairingGeneration != tapGen) {
+                                throw java.io.IOException("The pairing changed while that was starting. Try again.")
+                            }
+                            admission.admit()
+                        }
+                    }
                     // Remember what he started and when: VLC's reported title for a phone serve
                     // is the helper's relay id, then the file's embedded tag - never the name he
                     // gave the file - so the now-playing card and shade bar show this name. The
                     // stamp tells the shade bar that VLC's slow answers while it opens the
                     // stream are expected, not a dead PC. And make sure the bar is running.
+                    checkPlayerTap()
                     val played = Store(context)
                     played.lastStreamPlayName = item.name
                     played.lastStreamPlayAt = System.currentTimeMillis()
                     MediaControls.sync(context, played)
-                    bound.server.armAwaitingFirstFetch()   // whole attempt succeeded: keep the service until the player's first fetch (or 30 s)
                 } finally {
                     StreamCoordinator.release(context, bound)
                 }
-                withContext(Dispatchers.Main) { onBack() }
+                withContext(Dispatchers.Main) {
+                    if (playerTap == null || heldMoviePlayerCurrent(playerTap, remote, sourceEpoch)) onBack()
+                }
             } catch (e: Exception) {
-                // The tap started the service; a failed handoff or play must not leave it running.
-                if (serviceStarted) StreamCoordinator.stopAfterFailedStart(context, bound)
+                bound?.let { StreamCoordinator.stopAfterFailedStart(context, it) }
                 withContext(Dispatchers.Main) { error = plainPlayerError(e, "Couldn't start the stream.") }
             } finally { starting = false }
         }
@@ -326,20 +365,26 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
 
     fun loadVlc(dir: String, restore: Pair<Int, Int>?) {
         val g = gate.bump()
+        val gen0 = remote.store.pairingGeneration
         loading = true
         error = null
         scope.launch {
             try {
                 val (raw, listedSnap) = withContext(Dispatchers.IO) {
-                    val s = remote.store.helperVlcSnapshot()
-                    Vlc.browse(s.endpoint.host, s.vlcPort, s.vlcPassword, dir) to s
+                    val (snapshot, record) = SecurePairSave.underWriteLock {
+                        if (remote.store.pairingGeneration != gen0 || remote.store.selectedSource != Source.VLC) null
+                        else remote.store.helperVlcSnapshot() to
+                            (remote.store.helperPairing() as? PairedCredential.State.Secure)?.credential
+                    } ?: throw Vlc.Unreachable("Could not reach VLC.")
+                    Vlc.browseHeld(record ?: throw Vlc.Unreachable("Could not reach VLC."), dir) to snapshot
                 }
-                if (!gate.successCurrent("vlc", g, raw)) return@launch
+                if (remote.store.pairingGeneration != gen0 || !gate.successCurrent("vlc", g, raw)) return@launch
                 listedVlc = listedSnap
+                listedVlcGeneration = gen0
                 show(raw, dir, false, restore)
-                pcCache = items to path
+                pcCache = ZephyrMoviesCache(items, path, false, false, gen0, null, listedSnap, null, false)
             } catch (e: Exception) {
-                if (!gate.isCurrent(g)) return@launch
+                if (!gate.isCurrent(g) || remote.store.pairingGeneration != gen0) return@launch
                 loading = false
                 // Only a dead VLC/PC shows the connection message; a VLC error (bad folder,
                 // VLC itself upset) is shown where he is - no mode flip, no jump to the top.
@@ -352,23 +397,28 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
 
     fun loadHelper(rel: String, restore: Pair<Int, Int>? = null, healed: Boolean = false) {
         val g = gate.bump()
+        val gen0 = remote.store.pairingGeneration
         loading = true
         error = null
         scope.launch {
             try {
                 val (raw, listEp) = withContext(Dispatchers.IO) {
-                    val s = remote.store.helperEndpoint()
-                    HelperClient.listMovies(s.host, s.port, s.token, rel) to s
+                    val held = SecurePairSave.underWriteLock {
+                        if (remote.store.pairingGeneration != gen0 || remote.store.selectedSource != Source.VLC) null
+                        else (remote.store.helperPairing() as? PairedCredential.State.Secure)?.credential
+                    } ?: throw Vlc.Unreachable("Could not reach the PC.")
+                    HelperClient.listMovies(held.host, held.port, held.token, rel, expectedRecord = held) to Store.HelperEndpoint(held.host, held.port, held.token)
                 }
-                if (!gate.isCurrent(g)) return@launch
+                if (!gate.isCurrent(g) || remote.store.pairingGeneration != gen0) return@launch
                 listedTok = listEp.token
+                listedVlcGeneration = gen0
                 val rows = raw.map { (name, dir) ->
                     BrowseItem(name = name, isDir = dir, path = if (rel.isEmpty()) name else "$rel\\$name", uri = "", sizeBytes = 0L)
                 }
                 show(rows, rel, rel.isEmpty(), restore)
-                pcCache = items to path
+                pcCache = ZephyrMoviesCache(items, path, true, false, gen0, listEp.token, null, null, false)
             } catch (e: Exception) {
-                if (!gate.isCurrent(g)) return@launch
+                if (!gate.isCurrent(g) || remote.store.pairingGeneration != gen0) return@launch
                 // Self-heal once: the PC may have lost or never received the folder. If the
                 // PC's copy is empty or different, re-save the phone's copy and retry.
                 if (!healed && remote.store.helperToken.isNotBlank() && remote.store.moviesPath.isNotBlank()) {
@@ -379,26 +429,29 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                             // Strict read: a failed get throws and lands in the catch
                             // below (no heal) - an unknown PC state must never look
                             // like "PC has none" and trigger a push over its folder.
-                            val hep = remote.store.helperEndpoint()   // read and push target the same PC
-                            val onPc = HelperClient.getMoviesFolderStrict(hep.host, hep.port, hep.token)
+                            val held = SecurePairSave.underWriteLock {
+                                if (remote.store.pairingGeneration != gen0) null
+                                else (remote.store.helperPairing() as? PairedCredential.State.Secure)?.credential
+                            } ?: return@withContext null
+                            val onPc = HelperClient.getMoviesFolderHeld(held)
                             if (onPc.isBlank()) {
                                 // Superseded while this IO ran: no PC write. (Check-then-act: narrows, does not remove, the window.)
                                 if (!gate.isCurrent(g)) return@withContext null
                                 // A re-pair since the read means the PC that answered is not the stored one: no push to the new PC.
-                                if (remote.store.helperEndpoint().token != hep.token) return@withContext null
-                                HelperClient.setMoviesFolder(hep.host, hep.port, hep.token, remote.store.moviesPath.trim())
+                                if (remote.store.pairingGeneration != gen0) return@withContext null
+                                HelperClient.setMoviesFolderHeld(held, remote.store.moviesPath.trim())
                                 "push"
                             } else if (!onPc.trim().equals(remote.store.moviesPath.trim(), ignoreCase = true)) {
                                 // The PC's setting wins: pull its folder instead of
                                 // pushing the phone's stale copy over it.
                                 if (!gate.isCurrent(g)) return@withContext null // superseded: no Store write (narrow check-then-act)
                                 // Lands only while the pairing is still the one the read targeted.
-                                if (!remote.store.setMoviesPathIfSnapshot(onPc, hep)) return@withContext null
+                                if (!remote.store.setMoviesPathIfCurrent(onPc, gen0)) return@withContext null
                                 "pull"
                             } else null
                         } catch (e2: Exception) { null }
                     }
-                    if (!gate.isCurrent(g)) return@launch
+                    if (!gate.isCurrent(g) || remote.store.pairingGeneration != gen0) return@launch
                     if (heal == "pull") {
                         // The folder changed under us: the relative path we were
                         // loading belongs to the old folder and may not exist under
@@ -430,7 +483,9 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     /** PC origin with Zephyr as the selected source: browse the player's /library. */
     fun loadZephyr(rel: String, restore: Pair<Int, Int>? = null) {
         val g = gate.bump()
-        if (remote.store.zephyrTarget() == null) {
+        val sourceEpoch = remote.vlcSourceEpoch
+        val held = remote.store.zephyrTarget()
+        if (held == null || remote.store.selectedSource != Source.ZEPHYR) {
             loading = false
             error = "Zephyr PC isn't paired yet - pair it in Settings > Connected Sources."
             return
@@ -440,20 +495,18 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         scope.launch {
             try {
                 val (zt, listed) = withContext(Dispatchers.IO) {
-                    val t = remote.store.zephyrTarget()
-                        ?: throw java.io.IOException("Zephyr PC isn't paired yet - pair it in Settings > Connected Sources.")
-                    val listed = ZephyrClient.libraryList(t, rel)
-                    if (!t.same(remote.store.zephyrTarget())) throw java.io.IOException("The PC changed while this loaded. Open Movies again.")   // the answer belongs to the PC it was asked of
-                    t to listed
+                    requireHeldMoviePlayer(held, remote, sourceEpoch)
+                    held to ZephyrClient.libraryList(held, rel)
                 }
                 val (atRootZ, rows) = listed
                 if (!gate.isCurrent(g)) return@launch
+                requireHeldMoviePlayer(zt, remote, sourceEpoch)
                 listedZ = zt
                 zephyrAtRoot = atRootZ
                 show(rows.map { (name, dir) ->
                     BrowseItem(name = name, isDir = dir, path = if (rel.isEmpty()) name else "$rel\\$name", uri = "", sizeBytes = 0L)
                 }, rel, atRootZ, restore)
-                pcCache = items to path
+                pcCache = ZephyrMoviesCache(items, path, false, true, null, null, null, zt, atRootZ)
             } catch (e: Exception) {
                 if (!gate.isCurrent(g)) return@launch
                 loading = false
@@ -465,20 +518,22 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
     /** PC-origin file tap with Zephyr selected: the player opens its own local file. */
     fun startZephyrPlay(rel: String) {
         if (starting) return
+        val sourceEpoch = remote.vlcSourceEpoch
+        val held = listedZ ?: run { reloadAfterPairingChange(); return }
         starting = true
         scope.launch(Dispatchers.IO) {
             try {
-                val zt = remote.store.zephyrTarget()
-                    ?: throw java.io.IOException("Zephyr PC isn't paired yet - pair it in Settings > Connected Sources.")
-                // The list came from one Player; play only there (the client also refuses a changed pairing).
-                if (listedZ != null && !listedZ!!.same(zt)) throw java.io.IOException("The PC changed since this list loaded. Open Movies again.")
-                if (zephyrFolder == null) { val f = ZephyrClient.libraryFolder(zt); if (!zt.same(remote.store.zephyrTarget())) throw java.io.IOException("The PC changed since this list loaded. Open Movies again."); zephyrFolder = f }
-                val folder = zephyrFolder.orEmpty().trimEnd('\\')
+                requireHeldMoviePlayer(held, remote, sourceEpoch)
+                val cached = zephyrFolder?.takeIf { held.same(it.first) }?.second
+                val folder = (cached ?: ZephyrClient.libraryFolder(held).also { resolved ->
+                    requireHeldMoviePlayer(held, remote, sourceEpoch)
+                    zephyrFolder = held to resolved
+                }).trimEnd('\\')
                 if (folder.isBlank()) throw java.io.IOException("No movies folder picked on the PC yet - pick one in the player Settings.")
                 val abs = (folder + "\\" + rel).replace('\\', '/')
                 val uri = "file:///" + android.net.Uri.encode(abs, "/:")
-                ZephyrClient.play(zt, uri, emptyList())
-                withContext(Dispatchers.Main) { onBack() }
+                ZephyrClient.play(held, uri, emptyList(), beforeSend = { requireHeldMoviePlayer(held, remote, sourceEpoch) })
+                withContext(Dispatchers.Main) { if (heldMoviePlayerCurrent(held, remote, sourceEpoch)) onBack() }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { error = plainPlayerError(e, "Couldn't play that one.") }
             } finally { starting = false }
@@ -507,30 +562,6 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         loadVlc(dir, restore)
     }
 
-    /** The shown PC listing belongs to the source and pairing it was loaded under: a re-pair
-     *  or a source change since makes every shown item the OLD PC's path (same guard as
-     *  the sibling app's Movies tab). */
-    fun listingPairingStale(): Boolean {
-        val wantZephyr = remote.store.selectedSource == Source.ZEPHYR
-        return when {
-            wantZephyr != viaZephyr -> true   // the listing came from the other source entirely
-            viaZephyr -> listedZ != null && !listedZ!!.same(remote.store.zephyrTarget())
-            viaHelper -> listedTok != null && listedTok != remote.store.helperEndpoint().token
-            else -> listedVlc != null && !remote.store.helperVlcSnapshot().sameTarget(listedVlc)
-        }
-    }
-
-    /** A stale listing is never shown on the new PC: drop it and reload from the current
-     *  pairing's root instead (the same self-refresh the reconnect banner does). */
-    fun reloadAfterPairingChange() {
-        error = "The pairing changed. Reloaded the folder from the current PC."
-        items = emptyList()
-        pcCache = null
-        scrollStack.clear()
-        resumeAsk = null
-        pairingChangedReload = true   // consumed by the LaunchedEffect below load()
-    }
-
     // The reload a stale-listing rejection asked for (declared here because load() is local).
     // load(root) is the root in every mode: toRel(root) is "" for the helper and the player, the absolute root for VLC.
     LaunchedEffect(pairingChangedReload) {
@@ -547,8 +578,17 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             // Show the last good PC listing while the fresh one loads (never the other
             // tab's rows); only a first-ever PC load falls back to the Loading row.
             val cached = pcCache
-            if (cached != null) { items = cached.first; path = cached.second }
-            else items = emptyList()
+            if (cached != null) {
+                items = cached.rows
+                path = cached.path
+                viaHelper = cached.helper
+                viaZephyr = cached.player
+                listedVlcGeneration = cached.generation
+                listedTok = cached.token
+                listedVlc = cached.vlc
+                listedZ = cached.zephyr
+                zephyrAtRoot = cached.atRoot
+            } else items = emptyList()
             loading = true
             // The retained path comes from the DISPLAYED PC listing: after a re-pair it is
             // an old-PC path, so reload from the current pairing's root instead. load()
@@ -608,6 +648,7 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             }
             return
         }
+        if (listingPairingStale()) { reloadAfterPairingChange(); return }
         when {
             item.isDir -> {
                 if (item.name == "..") {
@@ -630,15 +671,20 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                 if (starting) return
                 starting = true
                 val listedFrom = listedVlc
+                val listGeneration = listedVlcGeneration
                 scope.launch(Dispatchers.IO) {
                     try {
-                        val s = remote.store.helperVlcSnapshot()
-                        // Play only on the PC and VLC credentials this list came from.
-                        if (listedFrom != null && !s.sameTarget(listedFrom)) {
+                        val held = SecurePairSave.underWriteLock {
+                            if (listedFrom == null || listGeneration == null ||
+                                remote.store.selectedSource != Source.VLC || remote.store.pairingGeneration != listGeneration ||
+                                !remote.store.helperVlcSnapshot().sameTarget(listedFrom)) null
+                            else (remote.store.helperPairing() as? PairedCredential.State.Secure)?.credential
+                        }
+                        if (held == null) {
                             withContext(Dispatchers.Main) { error = "The PC changed since this list loaded. Open Movies again." }
                             return@launch
                         }
-                        Vlc.playUri(s.endpoint.host, s.vlcPort, s.vlcPassword, item.uri)
+                        Vlc.playPcItemHeld(held, item.uri)
                         withContext(Dispatchers.Main) { onBack() }
                     } catch (e: Exception) {
                         // Used to fail silently and just close - stay put and say it didn't play.
@@ -649,31 +695,32 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         }
     }
 
-    // Auto-reload on reconnect: the 1s poll has already proven the PC answers before this
-    // fires, so there is no Try again button - the screen just fills itself again.
+    suspend fun fetchCurrentHelperFolder(generation: Long): String? = withContext(Dispatchers.IO) {
+        val held = remote.store.folderPickerRecord()?.takeIf { it.second == generation }?.first ?: return@withContext null
+        try { HelperClient.getMoviesFolderHeld(held) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
+
+    // Reload only for the source and pairing that asked for the folder.
     var wasLost by remember { mutableStateOf(false) }
     LaunchedEffect(lost) {
         if (lost) wasLost = true
         else if (wasLost) {
             wasLost = false
-            // Same rule as screen entry: the PC's folder wins when the helper answers.
-            // Without this, a folder changed on the PC during the outage kept the
-            // phone's stale copy (and could push it back over the PC's choice).
-            val g0 = gate.current()
-            val fetch = withContext(Dispatchers.IO) {
-                // The snapshot captured BEFORE the fetch keys the write below: a re-pair
-                // mid-fetch means the answer belongs to the old PC, so the write skips.
-                val snap = remote.store.helperVlcSnapshot()
-                if (snap.endpoint.token.isBlank()) null
-                else HelperClient.getMoviesFolder(snap.endpoint.host, snap.endpoint.port, snap.endpoint.token)?.let { it to snap.endpoint }
+            if (origin == Origin.PHONE) return@LaunchedEffect
+            if (remote.store.selectedSource == Source.ZEPHYR) {
+                load(path, listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset)
+                return@LaunchedEffect
             }
-            // Superseded by a newer load, or the user is on the phone list now: do not write the PC folder or reload over it.
-            if (!gate.isCurrent(g0) || origin == Origin.PHONE) return@LaunchedEffect
-            if (fetch != null && fetch.first.isNotBlank() && !fetch.first.trim().equals(remote.store.moviesPath.trim(), ignoreCase = true)) {
-                // New root: the old relative path and saved scroll spots no longer
-                // exist, so viewport preservation only applies within the same folder.
-                // The write lands only while the pairing is still the fetch's pairing.
-                if (!remote.store.setMoviesPathIfSnapshot(fetch.first, fetch.second)) return@LaunchedEffect
+            val g = gate.current()
+            val sourceEpoch = remote.vlcSourceEpoch
+            val gen = remote.store.pairingGeneration
+            val fetch = fetchCurrentHelperFolder(gen)
+            if (!gate.isCurrent(g) || origin == Origin.PHONE || remote.store.selectedSource != Source.VLC ||
+                remote.vlcSourceEpoch != sourceEpoch || remote.store.pairingGeneration != gen) return@LaunchedEffect
+            if (!fetch.isNullOrBlank() && !fetch.trim().equals(remote.store.moviesPath.trim(), ignoreCase = true)) {
+                if (!remote.store.setMoviesPathIfCurrent(fetch, gen)) return@LaunchedEffect
                 scrollStack.clear()
                 load(rootArgForMode(viaHelper, remote.store.moviesPath.trim()))
             } else {
@@ -682,22 +729,18 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
         }
     }
 
-    // The PC's setting wins when the helper has one; the phone's copy is the fallback.
     LaunchedEffect(Unit) {
-        // Debug demo list only: show it at once, never wait on a PC/helper round trip (the demo seed holds a token for an address that does not exist).
         if (demoPhone && BuildConfig.DEBUG) { gate.bump(); loadPhone(); return@LaunchedEffect }
         if (!remote.pcReachable) { gate.bump(); loading = false; return@LaunchedEffect }
-        val g0 = gate.current()
-        val fetch = withContext(Dispatchers.IO) {
-            val snap = remote.store.helperVlcSnapshot()
-            if (snap.endpoint.token.isBlank()) null
-            else HelperClient.getMoviesFolder(snap.endpoint.host, snap.endpoint.port, snap.endpoint.token)?.let { it to snap.endpoint }
-        }
-        if (!gate.isCurrent(g0)) return@LaunchedEffect // a load started while the PC answered: it owns the screen now
-        // The write lands only while the pairing is still the fetch's pairing; if it was
-        // skipped, the load below uses the phone's current folder, never the old PC's value.
-        if (fetch != null && fetch.first.isNotBlank()) remote.store.setMoviesPathIfSnapshot(fetch.first, fetch.second)
-        if (demoPhone && BuildConfig.DEBUG) loadPhone() else load(remote.store.moviesPath.trim().ifBlank { path })
+        if (remote.store.selectedSource == Source.ZEPHYR) { load(""); return@LaunchedEffect }
+        val g = gate.current()
+        val sourceEpoch = remote.vlcSourceEpoch
+        val gen = remote.store.pairingGeneration
+        val fetch = fetchCurrentHelperFolder(gen)
+        if (!gate.isCurrent(g) || origin == Origin.PHONE || remote.store.selectedSource != Source.VLC ||
+            remote.vlcSourceEpoch != sourceEpoch || remote.store.pairingGeneration != gen) return@LaunchedEffect
+        if (!fetch.isNullOrBlank() && !remote.store.setMoviesPathIfCurrent(fetch, gen)) return@LaunchedEffect
+        load(remote.store.moviesPath.trim().ifBlank { path })
     }
 
     // Inside a folder, Back goes up one level first (never above the assigned folder).
@@ -855,13 +898,13 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
             confirmButton = {
                 DialogConfirm("Resume") {
                     resumeAsk = null
-                    startPlay(ask.path, true)
+                    startPlay(ask.path, true, ask.generation)
                 }
             },
             dismissButton = {
                 DialogDismiss("Start over") {
                     resumeAsk = null
-                    startPlay(ask.path, false)
+                    startPlay(ask.path, false, ask.generation)
                 }
             },
             containerColor = Card,
@@ -872,8 +915,15 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
 
 
 
+/** Keep a listing and its provenance together across the Phone tab. */
+private data class ZephyrMoviesCache(
+    val rows: List<BrowseItem>, val path: String, val helper: Boolean, val player: Boolean,
+    val generation: Long?, val token: String?, val vlc: Store.HelperVlcSnapshot?,
+    val zephyr: Store.ZephyrTarget?, val atRoot: Boolean,
+)
+
 /** The saved place the PC reported for a movie. */
-private data class ResumeAsk(val path: String, val positionSec: Long, val lengthSec: Long)
+private data class ResumeAsk(val path: String, val positionSec: Long, val lengthSec: Long, val generation: Long? = null)
 
 /** 34:12 or 1:50:24. */
 private fun fmtClock(sec: Long): String {

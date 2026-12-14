@@ -2,13 +2,13 @@ using Xunit;
 
 namespace ZephyrVlcRemote.Tests;
 
-/// <summary>Round-8 N-6: the retry merge fills gaps only. A position recorded in memory
+/// <summary>The retry merge fills gaps only. A position recorded in memory
 /// during the read-only window is newer and wins; a clear in that window is tombstoned
 /// and the disk value must not come back.</summary>
 [Collection("ProgramState")]
 public class ResumeTrackerRetryTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "zeph-resume-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "resume-retry-" + Guid.NewGuid().ToString("N"));
 
     public ResumeTrackerRetryTests()
     {

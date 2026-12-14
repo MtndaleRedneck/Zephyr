@@ -101,6 +101,8 @@ internal static class Program
         public DateTime? AdoptServedAtUtc { get; set; }
         /// <summary>In memory only, never saved: when this phone last authenticated in this run. Null = has not connected since the app started.</summary>
         public DateTime? LastSeenUtc { get; set; }
+        /// <summary>Pairing invalidated by an update (BingeMote's reset case). Zephyr has no pre-secure pairings, so nothing sets this yet; the shared row code reads it on both apps.</summary>
+        public bool NeedsRepair { get; set; }
     }
 
     /// <summary>True for the names the app hands out itself ("Phone 2", "My phone"). Two different phones can share one, so a default name never replaces an older entry.</summary>
@@ -125,7 +127,7 @@ internal static class Program
     internal static int PhonesCount { get { lock (PhonesLock) { return Phones.Count; } } }
     /// <summary>The name typed for the phone that is about to pair; consumed by a successful pairing.</summary>
     internal static string? PendingPhoneName;
-    /// <summary>Set by a paired phone's "New code" button: the entry of that phone (never connected) is replaced when the new pairing lands, whatever its name. Cleared by every other pairing start and when used.</summary>
+    /// <summary>Set by a paired phone's "Re-pair" button: the entry of that phone (never connected) is replaced when the new pairing lands, whatever its name. Cleared by every other pairing start and when used.</summary>
     internal static volatile string? PendingReplaceToken;
     /// <summary>The window re-reads the phone list on the UI thread when this fires (any thread).</summary>
     internal static Action? PhonesChanged;
@@ -210,12 +212,23 @@ internal static class Program
         // CI-only: render the window (Wi-Fi strip + first-run line visible) to a PNG and exit.
         if (args.Contains("--window-shot"))
         {
+            var shotPath = Environment.GetEnvironmentVariable("ZEPHYR_VLC_REMOTE_WINDOW_SHOT")
+                ?? Path.Combine(DataDir, "window.png");
+            if (Environment.GetEnvironmentVariable("ZEPHYR_VLC_REMOTE_WINDOW_SHOT_MODE") == "repair")
+            {
+                lock (PhonesLock)
+                {
+                    Phones.Clear();
+                    Phones.Add(new PairedPhone { Token = "shot-new", Name = "My phone" });
+                }
+                using var repairShot = new HelperWindow(windowShot: true);
+                repairShot.CaptureRePairFixture(shotPath, ("My phone", "Not connected yet."));
+                return 0;
+            }
             Directory.CreateDirectory(DataDir);
             LoadConfig();
             lock (PhonesLock) { Phones.Clear(); }
             using var shot = new HelperWindow(windowShot: true);
-            var shotPath = Environment.GetEnvironmentVariable("ZEPHYR_VLC_REMOTE_WINDOW_SHOT")
-                ?? Path.Combine(DataDir, "window.png");
 #if PAIR_CODE_HOOK
             // CI only: render specific window states for pixel review.
             var shotMode = Environment.GetEnvironmentVariable("ZEPHYR_VLC_REMOTE_WINDOW_SHOT_MODE");
@@ -853,25 +866,33 @@ internal static class Program
         lock (ConfigSaveLock)
         {
             var phone = new PairedPhone { Token = token, Name = "" };
-            PairedPhone[] replaced;
-            string? replaceToken;
             lock (PhonesLock)
             {
-                phone.Name = string.IsNullOrWhiteSpace(name) ? "Phone " + (Phones.Count + 1) : name!.Trim();
-                // A phone that pairs again under its own name replaces its old entry (the old
-                // token is dead to that phone). Default names and a phone that is connected
-                // right now are never replaced. Only the entry is swapped; no other phone moves.
-                replaced = IsDefaultPhoneName(phone.Name) ? new PairedPhone[0]
-                    : Phones.Where(p => p.Name.Trim().Equals(phone.Name, StringComparison.OrdinalIgnoreCase)
-                                        && !(p.LastSeenUtc is DateTime seen && DateTime.UtcNow - seen < TimeSpan.FromSeconds(15))).ToArray();
-                replaceToken = PendingReplaceToken; PendingReplaceToken = null;
+                var original = Phones.ToArray();
+                var replaceToken = PendingReplaceToken;
                 if (replaceToken != null)
-                    replaced = replaced.Concat(Phones.Where(p => p.Token == replaceToken && p.LastSeenUtc == null && !replaced.Contains(p))).ToArray();
-                foreach (var r in replaced) Phones.Remove(r);
-                Phones.Add(phone);
+                {
+                    var index = Phones.FindIndex(p => p.Token == replaceToken && p.LastSeenUtc == null);
+                    if (index < 0) throw new InvalidOperationException("The selected phone changed; start Re-pair again.");
+                    phone.Name = Phones[index].Name;
+                    Phones[index] = phone;
+                }
+                else
+                {
+                    phone.Name = string.IsNullOrWhiteSpace(name) ? "Phone " + (Phones.Count + 1) : name!.Trim();
+                    // A phone that pairs again under its own name replaces its old entry (the old
+                    // token is dead to that phone). Default names and a phone that is connected
+                    // right now are never replaced. Only the entry is swapped; no other phone moves.
+                    var replaced = IsDefaultPhoneName(phone.Name) ? new PairedPhone[0]
+                        : Phones.Where(p => p.Name.Trim().Equals(phone.Name, StringComparison.OrdinalIgnoreCase)
+                                            && !(p.LastSeenUtc is DateTime seen && DateTime.UtcNow - seen < TimeSpan.FromSeconds(15))).ToArray();
+                    foreach (var r in replaced) Phones.Remove(r);
+                    Phones.Add(phone);
+                }
+                try { SaveConfig(); }
+                catch { Phones.Clear(); Phones.AddRange(original); throw; }
+                PendingReplaceToken = null;
             }
-            try { SaveConfig(); }
-            catch { lock (PhonesLock) { Phones.Remove(phone); foreach (var r in replaced) Phones.Add(r); } PendingReplaceToken = replaceToken; throw; }
         }
     }
 

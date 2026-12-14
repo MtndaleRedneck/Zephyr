@@ -1,33 +1,32 @@
 package com.bingemote
 
-import com.zephyr.remote.ZephyrClient
-import com.zephyr.remote.StreamCoordinator
-
+/** Captured target and shared handoff boundary. Product routes choose how and when to register. */
 object StreamTarget {
-    data class Target(val source: Source, val host: String, val port: Int, val credential: String, val pcId: String = "", val pinHex: String = "") {
-        /** The whole Player tuple this target was captured with. */
-        fun zephyr() = Store.ZephyrTarget(host, port, credential, pcId, pinHex)
-        fun state(): com.zephyr.remote.StreamIdlePolicy.PlayerState =
-            if (source == Source.ZEPHYR) com.zephyr.remote.StreamIdlePolicy.mapState(ZephyrClient.controlStatus(zephyr()).optString("state", ""))
-            else com.zephyr.remote.StreamIdlePolicy.mapState(Vlc.status(host, port, credential).state)
+    internal interface Route {
+        val identity: Any
+        fun state(): String?
+        fun play(target: Target, url: String, subs: List<String>, name: String?, beforeSend: () -> Unit)
     }
-    fun capture(s: Store): Target = if (s.selectedSource == Source.ZEPHYR)
-        s.zephyrTarget().let { t -> Target(Source.ZEPHYR, t?.host ?: throw java.io.IOException("Zephyr PC isn't paired yet."), t.port, t.token, t.pcId, t.pinHex) }   // host, port and token from one read
-        else s.helperVlcSnapshot().let { Target(Source.VLC, it.endpoint.host, it.vlcPort, it.vlcPassword) }   // host, port, password from one locked read
-    fun play(s: Store, url: String, subs: List<String>, name: String? = null) = play(capture(s), url, subs, name)
-    fun play(target: Target, url: String, subs: List<String>, name: String? = null) {
-        // Capture ownership even if the final response is lost. UNKNOWN never authorizes stop.
-        val addedReceiver = StreamCoordinator.servedReceivers.add(target)
-        val previousServed = StreamCoordinator.servedTarget
-        StreamCoordinator.servedTarget = if (target.source == Source.ZEPHYR) StreamCoordinator.ServedTarget.ZEPHYR else StreamCoordinator.ServedTarget.VLC
-        if (target.source == Source.ZEPHYR) {
-            try { ZephyrClient.play(target.zephyr(), url, subs) }
-            catch (e: ZephyrClient.ScreenWoke) {
-                // Nothing started: undo only what THIS call added, so an earlier real stream keeps its watchdog state.
-                if (addedReceiver) StreamCoordinator.servedReceivers.remove(target)
-                StreamCoordinator.servedTarget = previousServed
-                throw e
-            }
-        } else Vlc.playUri(target.host, target.port, target.credential, url, subs, name)
+
+    class Target internal constructor(private val route: Route, internal val isPlayer: Boolean = false) {
+        override fun equals(other: Any?): Boolean = other is Target && isPlayer == other.isPlayer && route.identity == other.route.identity
+        override fun hashCode(): Int = 31 * isPlayer.hashCode() + route.identity.hashCode()
+        internal fun state() = route.state()
+        internal fun dispatch(url: String, subs: List<String>, name: String?, beforeSend: () -> Unit) =
+            route.play(this, url, subs, name, beforeSend)
+    }
+
+    fun capture(store: Store): Target? = captureProductStreamTarget(store)
+
+    fun play(target: Target, url: String, subs: List<String>, name: String? = null, beforeSend: () -> Unit = {}) =
+        target.dispatch(url, subs, name, beforeSend)
+
+    internal fun playVlc(receiver: VlcStreamReceiver, url: String, subs: List<String>, name: String?,
+                         beforeSend: () -> Unit, register: () -> Unit) {
+        receiver.play(url, subs, name) {
+            // The local pairing gate passed. Register before the request can reach the PC.
+            beforeSend()
+            register()
+        }
     }
 }

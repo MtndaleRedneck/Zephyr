@@ -133,6 +133,7 @@ object Updater {
     class Failure(val msg: String) : Exception(msg)
 
     fun updateDir(ctx: Context) = File(ctx.cacheDir, "updates")
+    internal fun cachedUpdate(ctx: Context) = File(updateDir(ctx), "Zephyr-update.apk")
     fun clean(ctx: Context) { updateDir(ctx).listFiles()?.forEach { it.delete() } }
 
     /** Downloads the APK, following only HTTPS redirects inside github.com and githubusercontent.com. Throws [Failure]. */
@@ -140,7 +141,7 @@ object Updater {
         if (info.sha256 == null || !Regex("[0-9a-fA-F]{64}").matches(info.sha256)) throw Failure("The release has no valid checksum, so it was not downloaded.")
         clean(ctx)
         val dir = updateDir(ctx); dir.mkdirs()
-        val out = File(dir, "Zephyr-update.apk")
+        val out = cachedUpdate(ctx)
         try {
             var url = info.apkUrl
             var conn: HttpURLConnection? = null

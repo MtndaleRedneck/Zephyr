@@ -298,7 +298,7 @@ object ZephyrClient {
         post(t, "/input/type", JSONObject().put("text", text))
 
     /** POST /play - ask the player to open the stream. */
-    fun play(t: com.bingemote.Store.ZephyrTarget, url: String, subtitles: List<String>, position: Long? = null) {
+    fun play(t: com.bingemote.Store.ZephyrTarget, url: String, subtitles: List<String>, position: Long? = null, beforeSend: () -> Unit = {}) {
         val body = JSONObject()
             .put("url", url)
             .put("subtitles", JSONArray(subtitles))
@@ -309,6 +309,7 @@ object ZephyrClient {
             .toRequestBody("application/json".toMediaType())
         val a = authReq(t, "/play")
         val req = a.builder.post(body).build()
+        beforeSend()
         exec(Kind.PLAY, a.id, req).use { resp ->
             if (resp.code == 401) throw BadToken()
             if (!resp.isSuccessful) throw java.io.IOException("Player returned ${resp.code}")

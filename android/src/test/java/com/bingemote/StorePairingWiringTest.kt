@@ -17,6 +17,7 @@ class StorePairingWiringTest {
         var throwOnRead: Set<String> = emptySet(),
         var commitOk: Boolean = true,
     ) : android.content.SharedPreferences {
+        var commitCount = 0
         val map = HashMap(initial)
         val writtenKeys = LinkedHashSet<String>()
         override fun getAll(): MutableMap<String, *> = HashMap(map)
@@ -45,7 +46,7 @@ class StorePairingWiringTest {
             override fun putBoolean(key: String?, v: Boolean) = stage(key, v)
             override fun remove(key: String?) = apply { key?.let { removes.add(it); puts.remove(it) } }
             override fun clear() = apply { puts.clear(); removes.addAll(map.keys) }
-            override fun commit(): Boolean { applyStaged(); return commitOk }
+            override fun commit(): Boolean { commitCount++; applyStaged(); return commitOk }
             override fun apply() = applyStaged()
             private fun applyStaged() {
                 removes.forEach { map.remove(it); writtenKeys.add(it) }
@@ -229,4 +230,71 @@ class StorePairingWiringTest {
         store.host = "other.local"                                    // a plain host edit, same token
         assertFalse(before.samePc(store.pairingPeek()))
     }
+    @Test fun failedAdoptCommitDoesNotAcknowledgeAndRetriesTheSameRequest() {
+        val plain = Prefs(); val secrets = Prefs(); val store = Store(plain, secrets)
+        val token = "34".repeat(32)
+        assertEquals(SecurePairSave.Outcome.SAVED, SecurePairSave.save(store.securePairStore,
+            "192.168.1.7", 8492, "Fixture PC", "prior", SecureHttp.BoundPin("ab".repeat(32), token), PairedCredential.newPcId()))
+        val requests = mutableListOf<String>()
+        var acknowledgements = 0
+        val commitsAfterPairing = secrets.commitCount
+        val adopt: (String, Int, String, String) -> String? = { _, _, _, id ->
+            requests.add(id)
+            assertTrue("the minted replay id is committed before the one-shot grant is consumed", secrets.commitCount > commitsAfterPairing)
+            if (requests.size == 1) secrets.commitOk = false   // only the first persist-time commit, after the grant, fails
+            "adopted"
+        }
+        val ack: (String, Int, String, String) -> Boolean = { _, _, _, id ->
+            assertEquals(requests.last(), id)
+            assertEquals("adopted", secrets.map["vlcPassword"])
+            acknowledgements++
+            true
+        }
+        assertFalse(VlcAuthRepair.tryHealOnce(store, token, adopt = adopt, ack = ack))
+        assertEquals(0, acknowledgements)
+        assertEquals("prior", store.vlcPassword)
+        assertTrue(store.vlcAdoptRequestId?.endsWith(requests.single()) == true)
+        secrets.commitOk = true
+        assertTrue(VlcAuthRepair.tryHealOnce(store, token, adopt = adopt, ack = ack))
+        assertEquals(1, acknowledgements)
+        assertEquals(2, requests.size)
+        assertEquals(requests[0], requests[1])
+        assertNull(store.vlcAdoptRequestId)
+    }
+    @Test fun aBrokenCommitRefusesBeforeConsumingTheGrant() {
+        val plain = Prefs(); val secrets = Prefs(); val store = Store(plain, secrets)
+        val token = "34".repeat(32)
+        assertEquals(SecurePairSave.Outcome.SAVED, SecurePairSave.save(store.securePairStore,
+            "192.168.1.7", 8492, "Fixture PC", "prior", SecureHttp.BoundPin("ab".repeat(32), token), PairedCredential.newPcId()))
+        secrets.commitOk = false
+        var adoptCalls = 0
+        assertFalse(VlcAuthRepair.tryHealOnce(store, token,
+            adopt = { _, _, _, _ -> adoptCalls++; "adopted" },
+            ack = { _, _, _, _ -> true }))
+        assertEquals("the one-shot grant was not consumed", 0, adoptCalls)
+        assertNull("the undurable mint is rolled back", store.vlcAdoptRequestId)
+        secrets.commitOk = true
+        assertTrue(VlcAuthRepair.tryHealOnce(store, token,
+            adopt = { _, _, _, _ -> adoptCalls++; "adopted" },
+            ack = { _, _, _, _ -> true }))
+        assertEquals(1, adoptCalls)
+        assertNull(store.vlcAdoptRequestId)
+    }
+
+    @Test fun aLateHealCannotOverwriteAReplacedReplaySlot() {
+        val store = Store(Prefs(), Prefs())
+        val token = "34".repeat(32)
+        assertEquals(SecurePairSave.Outcome.SAVED, SecurePairSave.save(store.securePairStore,
+            "192.168.1.7", 8492, "Fixture PC", "prior", SecureHttp.BoundPin("ab".repeat(32), token), PairedCredential.newPcId()))
+        var acknowledgements = 0
+        val newerSlot = ZephyrVlcAdoption.tag(token, "different-request")
+        val result = VlcAuthRepair.tryHealWithEvidence(store, expectedToken = token,
+            adopt = { _, _, _, _ -> store.vlcAdoptRequestId = newerSlot; "adopted" },
+            ack = { _, _, _, _ -> acknowledgements++; true })
+        assertFalse(result.committed)
+        assertEquals(0, acknowledgements)
+        assertEquals("prior", store.vlcPassword)
+        assertEquals(newerSlot, store.vlcAdoptRequestId)
+    }
+
 }

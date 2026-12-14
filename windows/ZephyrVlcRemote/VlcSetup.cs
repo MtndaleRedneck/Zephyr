@@ -1,3 +1,4 @@
+using static ZephyrVlcRemote.VlcrcSettings;
 // VLC's web remote, configured for him: the phone's Finish step hands the chosen password
 // to the PC, and the PC writes extraintf=http + http-password into vlcrc, so a VLC opened
 // by hand has the remote too. All vlcrc writes now go through the rotation pass
@@ -29,6 +30,7 @@ internal static class VlcSetup
         public string? Password;
         public bool InterfaceOn;
         public bool HostOk;
+        public int Port = 8080;
         /// <summary>False only when vlcrc EXISTS but could not be read (a transient lock, a denied
         /// path): callers must treat that as "unknown", never as divergence or as an empty file.</summary>
         public bool ReadOk;
@@ -44,16 +46,21 @@ internal static class VlcSetup
         try
         {
             var path = Path.Combine(VlcDir, "vlcrc");
-            if (!File.Exists(path)) { h.ReadOk = true; return h; } // genuinely nothing there
             var lines = File.ReadAllLines(path).ToList();
             h.ReadOk = true;
             h.Password = FindValue(lines, "http-password");
-            var extraintf = FindValue(lines, "extraintf") ?? "";
-            var parts = extraintf.Split(new[] { ',', ':', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
-            h.InterfaceOn = parts.Contains("http") || parts.Contains("luahttp");
+            h.InterfaceOn = WebInterfaceEnabled(FindValue(lines, "extraintf"));
             h.HostOk = FindValue(lines, "http-host") == "127.0.0.1";
+            if (int.TryParse(FindValue(lines, "http-port"), out var port) && port is > 0 and <= 65535) h.Port = port;
         }
-        catch { /* exists but unreadable right now: ReadOk stays false, health unknown */ }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            h.ReadOk = true; // proven absent, never inferred from File.Exists
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // ReadOk stays false: a denied read is unknown, not an empty configuration.
+        }
         return h;
     }
 
@@ -113,22 +120,26 @@ internal static class VlcSetup
     /// (target set, not yet landed). Phones already handle exactly this shape from setup deferrals.</summary>
     public static bool Pending => VlcRotation.PendingPublished;
 
-    /// <summary>The PC's attestation for the phone's setup check: vlcrc right now carries
-    /// everything phone control needs - the web interface enabled (extraintf=http), a loopback-only
-    /// bind (the helper relays for the phone; http-host is exactly 127.0.0.1), and a live password - and
-    /// no write is still waiting. Password equality alone is never enough.</summary>
+    /// <summary>Read one coherent, read-only setup attestation. An unreadable disk is unknown.</summary>
+    internal static (bool configured, bool pending, string? password, int port) SetupAttestation()
+    {
+        lock (Program.ConfigSaveLock)
+        {
+            var health = ReadHealthy();
+            if (!health.ReadOk) throw new VlcrcUnreadableException();
+            var (target, landed, _) = VlcRotation.Snapshot();
+            // A persisted target can be marked landed while a later VLC exit has already
+            // overwritten the disk. Until the rotation observes the divergence, do not
+            // attest that setup is complete.
+            var pending = target != null && (!landed || !health.HealthyFor(target));
+            var configured = !pending && !string.IsNullOrEmpty(health.Password) && health.InterfaceOn && health.HostOk;
+            return (configured, pending, configured ? health.Password : null, health.Port);
+        }
+    }
+
     public static bool Configured
     {
-        get
-        {
-            if (Pending) return false;
-            if (string.IsNullOrEmpty(ReadVlcrcValue("http-password"))) return false;
-            var extraintf = ReadVlcrcValue("extraintf") ?? "";
-            var parts = extraintf.Split(new[] { ',', ':', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
-            if (!parts.Contains("http") && !parts.Contains("luahttp")) return false; // interface off
-            // Anything but loopback (an older 0.0.0.0, or no value) is not configured: setup rewrites it to 127.0.0.1.
-            return ReadVlcrcValue("http-host") == "127.0.0.1";
-        }
+        get { try { return SetupAttestation().configured; } catch (VlcrcUnreadableException) { return false; } }
     }
 
     /// <summary>APPLIED: vlcrc's password, re-read every call so a hand edit on the PC is picked
@@ -154,22 +165,25 @@ internal static class VlcSetup
         // The generated password is 96 bits; refuse to arm the LAN-facing web remote with anything weak.
         if (password.Length < 12 || password.Length > 200 || password.Contains('\r') || password.Contains('\n'))
             return JsonSerializer.Serialize(new { ok = false, reason = "bad password" });
+        // Re-attest a no-op under the same ordering as setup and rotation writes.
+        // This does not clear or stage anything. Only report success for verified current state.
         if (ReadHealthy().HealthyFor(password))
         {
-            // The same stale-value rule as the main path: vlcrc carrying the phone's value is NOT
-            // "done" when a NEWER rotation target of a different value is outstanding - that value
-            // is on its way out, so the phone must fetch the current one (adopt), not hear ok.
-            var liveTargetHealthy = VlcRotation.TargetValue;
-            if (liveTargetHealthy != null && liveTargetHealthy != password)
+            lock (VlcRotation.LaunchWriteMutex)
             {
-                Program.Log("A phone sent a stale VLC password to /vlc/setup - refused; it must fetch the current one (adopt).");
-                return JsonSerializer.Serialize(new { ok = false, reason = "password changed" });
+                lock (Program.ConfigSaveLock)
+                {
+                    var target = VlcRotation.TargetValue;
+                    if (target != null && target != password)
+                        return JsonSerializer.Serialize(new { ok = false, reason = "password changed" });
+                    var fresh = ReadHealthy();
+                    if (!fresh.ReadOk)
+                        return JsonSerializer.Serialize(new { ok = false, reason = "vlcrc unreadable" });
+                    if (!fresh.HealthyFor(password))
+                        return JsonSerializer.Serialize(new { ok = false, reason = "password changed" });
+                }
+                Program.Log("vlcrc already has the web remote set up - nothing to write.");
             }
-            // Nothing to write, and NOTHING to clear here: this read is unlocked and unordered,
-            // and an old-password VLC exiting in the window would rewrite OLD over a cleared,
-            // unarmed state - no target left, nothing repairs. The pass's quiet-first verify is
-            // the ONE clear path; the target stays armed and the kicked pass converges it.
-            Program.Log("vlcrc already has the web remote set up - nothing to write.");
             VlcRotation.Kick();
             return JsonSerializer.Serialize(new { ok = true });
         }
@@ -239,13 +253,20 @@ internal static class VlcSetup
             return JsonSerializer.Serialize(new { ok = false, reason = "vlcrc write failed" });
         VlcRotation.Kick();
         var outcome = VlcRotation.TryInlinePass();
-        // Final-ok consistency: vlcrc carrying the phone's value is only "done" while the
-        // COMMITTED target is this value or already cleared. A removal that staged a newer
-        // target mid-request (the inline attempt's moved-on WriteFailed, or a kicked pass that
-        // landed this value before the newer stage) makes ok:true a lie about what is current.
-        var finalTarget = VlcRotation.TargetValue;
-        if ((outcome == VlcRotation.ApplyOutcome.Landed || ReadHealthy().HealthyFor(password))
-            && (finalTarget == null || finalTarget == password))
+        // Re-attest under the same lock ordering as setup and the rotation pass.
+        // A prior Landed describes that pass, not what is on disk at reply time.
+        string? finalTarget;
+        bool finalHealthy;
+        lock (VlcRotation.LaunchWriteMutex)
+        {
+            lock (Program.ConfigSaveLock)
+            {
+                finalTarget = VlcRotation.TargetValue;
+                var finalConfig = ReadHealthy();
+                finalHealthy = finalConfig.ReadOk && finalConfig.HealthyFor(password);
+            }
+        }
+        if (finalHealthy && (finalTarget == null || finalTarget == password))
         {
             Program.Log("VLC web remote written into vlcrc.");
             return JsonSerializer.Serialize(new { ok = true });
@@ -390,45 +411,7 @@ internal static class VlcSetup
         catch { return null; }
     }
 
-    private static string? FindValue(List<string> lines, string key)
-    {
-        var prefix = key + "=";
-        foreach (var line in lines)
-        {
-            var raw = line.TrimStart();
-            if (raw.StartsWith('#')) continue; // only a live setting counts
-            if (raw.StartsWith(prefix, StringComparison.Ordinal)) return raw[prefix.Length..].Trim();
-        }
-        return null;
-    }
 
-    private static string MergeValue(string? existing, string wanted)
-    {
-        if (string.IsNullOrEmpty(existing)) return wanted;
-        // VLC's own preferences writer separates with ':' ("rc:http") and its loader also
-        // takes space and ','; "luahttp" is its old name for the same interface.
-        var parts = existing.Split(new[] { ',', ':', ' ' }, StringSplitOptions.RemoveEmptyEntries)
-                            .Select(p => p.Trim()).ToList();
-        if (parts.Contains(wanted) || (wanted == "http" && parts.Contains("luahttp"))) return existing;
-        parts.Add(wanted);
-        return string.Join(",", parts);
-    }
-
-    /// <summary>Replace the (usually commented-out) vlcrc line for a key, or append it.</summary>
-    private static void Upsert(List<string> lines, string key, string value)
-    {
-        var prefix = key + "=";
-        for (var i = 0; i < lines.Count; i++)
-        {
-            var t = lines[i].TrimStart().TrimStart('#').TrimStart();
-            if (t.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                lines[i] = prefix + value;
-                return;
-            }
-        }
-        lines.Add(prefix + value);
-    }
 }
 
 /// <summary>vlcrc exists but could not be read, so whether a web-remote password is already set is unknown.</summary>

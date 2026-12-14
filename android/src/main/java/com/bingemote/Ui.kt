@@ -161,8 +161,18 @@ fun DialogDismiss(text: String, onClick: () -> Unit) {
  * font scale), the name shortens with an ellipsis first, then the pill caps and
  * ellipsizes - Settings is always fully on screen. */
 @Composable
-fun TopBar(source: @Composable () -> Unit, pill: @Composable () -> Unit, settings: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().headerContainer().padding(horizontal = 16.dp, vertical = 12.dp)) { // same as BingeMote's home header
+fun TopBar(
+    source: @Composable () -> Unit = {
+        Text(
+            androidx.compose.ui.res.stringResource(R.string.app_name),
+            color = TextC, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    },
+    pill: @Composable () -> Unit,
+    settings: @Composable () -> Unit,
+) {
+    Box(Modifier.fillMaxWidth().headerContainer().padding(horizontal = 16.dp, vertical = 12.dp)) {
         androidx.compose.ui.layout.Layout(content = {
             AppIcon(34.dp)
             source()
@@ -199,7 +209,7 @@ fun Modifier.headerContainer(): Modifier = this
     .semantics { testTagsAsResourceId = true }
     .testTag("screen_header")
 
-/** The one header every sub-screen uses: 12dp / 48dp / 12dp, back tile at the 16dp edge, title centred on it. */
+/** The one header every sub-screen uses: 12dp top / 48dp tiles / 12dp bottom, back tile at the 16dp edge, title 8dp after it. */
 @Composable
 fun ScreenHeader(title: String, fontSize: androidx.compose.ui.unit.TextUnit = 20.sp, hapticsOn: Boolean? = null, edge: androidx.compose.ui.unit.Dp = 16.dp, matchHomeRow: Boolean = false, onBack: () -> Unit) {
     Row(
@@ -212,7 +222,7 @@ fun ScreenHeader(title: String, fontSize: androidx.compose.ui.unit.TextUnit = 20
         // Settings only: Home's row is max(44dp, the status pill) and the pill grows with font scale. A zero-width,
         // unplaced, semantics-free copy of the REAL pill gives this row the same height rule, measured not estimated.
         if (matchHomeRow) androidx.compose.ui.layout.Layout(
-            content = { StatusPill(paired = true, connected = true) },
+            content = { StatusPill(HomePcStatus.CHECKING) },
             modifier = Modifier.clearAndSetSemantics {},
         ) { ms, _ -> val p = ms[0].measure(androidx.compose.ui.unit.Constraints()); layout(0, p.height) {} }
     }

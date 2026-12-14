@@ -65,13 +65,15 @@ internal static class AdoptGrant
             // Persist the marker BEFORE serving: a restart now replays/spends from the
             // record instead of silently re-arming a fresh grant. A failed persist rolls
             // the in-memory marker back (round-6): no served grant exists only in memory.
+            var previousRequestId = phone.AdoptRequestId;
+            var previousServedAt = phone.AdoptServedAtUtc;
             phone.AdoptRequestId = requestId;
             phone.AdoptServedAtUtc = nowUtc;
             try { persist(); }
             catch
             {
-                phone.AdoptRequestId = null;
-                phone.AdoptServedAtUtc = null;
+                phone.AdoptRequestId = previousRequestId;
+                phone.AdoptServedAtUtc = previousServedAt;
                 return new Result { Failed = true };
             }
             return new Result { Served = true, Password = pw };

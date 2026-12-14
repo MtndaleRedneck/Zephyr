@@ -28,17 +28,43 @@ internal sealed partial class HelperWindow
 
     private partial bool AddPhoneRowExtras(Control row, Label name, Control remove, Program.PairedPhone ph, int rowWidth, Font removeFont, Color btnBg, Color text, Color muted, Color card)
     {
-        if (ph.LastSeenUtc != null) return false;
-        var newCodeW = FitWidth("New code", removeFont, 72);
-        name.Width -= newCodeW + 8;
-        var newCode = new ReadableButton
+        // Shown while the entry cannot be used: the update's pairing reset knocked it out
+        // (dead, can never connect) or it has not connected since this app started. The row
+        // says WHY and offers the one-tap repair: a FRESH code for THIS entry. The re-pair
+        // replaces the old entry only after the phone pairs with the new code, so the phone
+        // keeps its slot, never twins.
+        if (!ph.NeedsRepair && ph.LastSeenUtc != null) return false;
+        var rePairW = FitWidth("Re-pair", removeFont, 72);
+        var labelW = rowWidth - 14 - remove.Width - rePairW - 8 - 10 - 10;
+        name.Top = 5;
+        name.Height = name.PreferredHeight;
+        name.Width = labelW;
+        // A known reset says so; a phone that merely has not connected since this app started
+        // gets the neutral wording - it may simply be off, and the row clears when it connects.
+        var noteText = ph.NeedsRepair
+            ? "An update reset this pairing."
+            : "Not connected yet.";
+        var note = new Label
         {
-            Text = "New code", Width = newCodeW, Height = 30, Left = rowWidth - remove.Width - 10 - 8 - newCodeW,
-            Font = removeFont, BackColor = btnBg, ForeColor = text,
+            Text = noteText,
+            AutoEllipsis = true, AutoSize = false,
+            Left = 14, Width = labelW,
+            Top = row.Height - 20, Height = 16,
+            Font = new Font("Segoe UI", 7.5f),
+            ForeColor = muted, BackColor = card,
         };
-        newCode.Click += (_, _) => NewCodeFor(ph);
-        row.Controls.Add(newCode);
-        return false;
+        row.Controls.Add(note);
+        var rePair = new ReadableButton
+        {
+            Text = "Re-pair", Width = rePairW, Height = 30,
+            Left = remove.Left - rePairW - 8, Top = (row.Height - 30) / 2,
+            Font = removeFont,
+            BackColor = btnBg, ForeColor = text,
+        };
+        rePair.Click += (_, _) => NewCodeFor(ph);
+        row.Controls.Add(rePair);
+        remove.Top = (row.Height - remove.Height) / 2;
+        return true;
     }
 
     private async void RemovePhone(Program.PairedPhone ph)
@@ -166,7 +192,26 @@ internal sealed partial class HelperWindow
 
     private partial Func<Task<string>> CreateDownload(string version, string exeUrl, string sha256, Action<string> setProgressText)
     {
-        var progress = new Progress<int>(p => setProgressText("Downloading update: " + p + "%"));
+        // Live numbers, never a bare percent: at a slow speed a percent creeps so slowly the
+        // line looks frozen, while megabytes, speed and a time guess always move.
+        var progress = new Progress<SelfUpdate.DownloadProgress>(dp =>
+        {
+            var gotMb = (dp.Got / 1048576.0).ToString("0.0");
+            if (dp.Total > 0)
+            {
+                var totalMb = (dp.Total / 1048576.0).ToString("0.0");
+                var left = dp.BytesPerSec > 0 ? TimeSpan.FromSeconds((dp.Total - dp.Got) / dp.BytesPerSec) : TimeSpan.Zero;
+                var eta = dp.BytesPerSec > 0
+                    ? (left.TotalMinutes >= 1.5 ? ", about " + (int)Math.Ceiling(left.TotalMinutes) + " min left" : ", about " + Math.Max((int)Math.Ceiling(left.TotalSeconds), 1) + " s left")
+                    : "";
+                var pct = (int)Math.Min(100, dp.Got * 100 / dp.Total);
+                setProgressText("Downloading update: " + pct + "% (" + gotMb + " of " + totalMb + " MB) - " + SelfUpdate.FormatSpeed(dp.BytesPerSec) + eta);
+            }
+            else
+            {
+                setProgressText("Downloading update: " + gotMb + " MB - " + SelfUpdate.FormatSpeed(dp.BytesPerSec));
+            }
+        });
         return () => SelfUpdate.Download(version, exeUrl, sha256, progress);
     }
 

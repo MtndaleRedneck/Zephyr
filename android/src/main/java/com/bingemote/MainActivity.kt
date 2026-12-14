@@ -1,41 +1,15 @@
 package com.bingemote
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -161,18 +135,12 @@ class MainActivity : ComponentActivity() {
             // Any way back to Home or Settings (system Back included) clears the pairing-origin flag.
             LaunchedEffect(current.value) { if (current.value == "main" || current.value == "settings") pairFromHome = false }
             fun openSettings(resetScroll: Boolean = false) {
-                navigationScope.launch {
-                    if (resetScroll) settingsScroll.scrollTo(0)
-                    current.value = "settings"
-                }
+                navigateWithScroll(navigationScope, if (resetScroll) settingsScroll else null) { current.value = "settings" }
             }
             // Fresh entry into a sub-page starts at the top (same pattern as openSettings(resetScroll)). Back to Settings is
             // unchanged: it keeps its position (openSettings() without reset).
             fun openFromTop(route: String, scroll: androidx.compose.foundation.ScrollState) {
-                navigationScope.launch {
-                    scroll.scrollTo(0)
-                    current.value = route
-                }
+                navigateWithScroll(navigationScope, scroll) { current.value = route }
             }
             if (BuildConfig.DEBUG && intent.hasExtra("updateResult")) {
                 androidx.compose.runtime.LaunchedEffect(settingsScroll.maxValue) {
@@ -300,7 +268,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                UpdateHost(store)
+                UpdateHost(store, "Zephyr")
             }
         }
     }
@@ -320,14 +288,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         com.zephyr.remote.ZephyrClient.stopInputLeases()
         if (::remote.isInitialized) remote.stop()
-        // A drag can be latched when the app backgrounds (call, screen timeout): release the
-        // PC's left button so it doesn't stay held down while he's away.
-        // Gate on the SELECTED source's pairing, not the helper token: a Zephyr-only
-        // user's held button must release too (teardown C8).
-        if (::remote.isInitialized && store.isPaired(store.selectedSource)) {
-            val s = store
-            HelperClient.io.execute { try { InputRouter.button(remote, "left", false) } catch (_: Exception) {} }
-        }
+        if (::remote.isInitialized) remote.releaseOwnedMouseButtons()
         super.onStop()
     }
 
@@ -338,180 +299,6 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_VOLUME_UP -> { remote.volumeStep(true); true }
             KeyEvent.KEYCODE_VOLUME_DOWN -> { remote.volumeStep(false); true }
             else -> super.onKeyDown(keyCode, event)
-        }
-    }
-}
-
-/** One-slot hand-off from the Settings update button to the offer dialog. */
-object ManualUpdate {
-    var offer by mutableStateOf<UpdateInfo?>(null)
-}
-
-private sealed interface UpdateUi {
-    data class Offer(val info: UpdateInfo) : UpdateUi
-    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateUi
-    data class Failed(val message: String) : UpdateUi
-}
-
-/**
- * The always-on update check: asks GitHub once per open, offers the update,
- * and stays quiet when the network or GitHub is unavailable. Adapted from Listen Later.
- */
-@Composable
-fun UpdateHost(store: Store) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var updateUi by remember { mutableStateOf<UpdateUi?>(null) }
-    var updateJob by remember { mutableStateOf<Job?>(null) }
-
-    fun launchInstaller(f: File) {
-        try {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-            )
-        } catch (e: Exception) {
-            updateUi = UpdateUi.Failed("Could not open the installer.")
-        }
-    }
-
-    fun startUpdate(info: UpdateInfo) {
-        updateUi = UpdateUi.Downloading(info, 0f)
-        updateJob = scope.launch {
-            try {
-                val f = withContext(Dispatchers.IO) {
-                    val existing = File(Updater.updateDir(context), "Zephyr-update.apk")
-                    // Reuse the cache only when it IS this offer - a file downloaded for an
-                    // older offer must never install (teardown 9a).
-                    if (existing.exists() && Updater.cachedMatchesOffer(existing, info)) {
-                        try { Updater.verify(context, existing); return@withContext existing }
-                        catch (e: Exception) { existing.delete() }
-                    } else if (existing.exists()) existing.delete()
-                    val file = Updater.download(
-                        context, info,
-                        { pr -> updateUi = UpdateUi.Downloading(info, pr.coerceIn(0f, 1f)) },
-                        { !isActive },
-                    )
-                    try { Updater.verify(context, file) }
-                    catch (e: Updater.Failure) { file.delete(); throw e }
-                    file
-                }
-                updateUi = null
-                if (context.packageManager.canRequestPackageInstalls()) {
-                    launchInstaller(f)
-                } else {
-                    updateUi = UpdateUi.Failed("Allow Zephyr to install updates, then check for updates again in Settings.")
-                    context.startActivity(
-                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
-                    )
-                }
-            } catch (e: Updater.Failure) {
-                updateUi = if (e.msg == "cancelled") null else UpdateUi.Failed(e.msg)
-            } catch (e: CancellationException) {
-                Updater.clean(context)
-                updateUi = null
-            } catch (e: Exception) {
-                Updater.clean(context)
-                updateUi = UpdateUi.Failed("The update could not be installed.")
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        // Once per 6 hours, not per activity recreation (teardown 9c).
-        if (System.currentTimeMillis() - store.lastUpdateCheckAt < 6L * 60 * 60 * 1000) return@LaunchedEffect
-        // A leftover APK from an already-installed update is deleted on launch (teardown 9b):
-        // verify() rejects anything not newer than the running version.
-        withContext(Dispatchers.IO) {
-            val cached = File(Updater.updateDir(context), "Zephyr-update.apk")
-            if (cached.exists()) {
-                try { Updater.verify(context, cached) } catch (e: Exception) { cached.delete() }
-            }
-        }
-        val current = BuildConfig.VERSION_NAME
-        // Stamp every ANSWERED check - newer, up to date AND no release (NEW-1:
-        // "up to date" returned null, so the stamp never landed and the GitHub
-        // API was hit on every launch). Only an unavailable answer leaves the
-        // throttle open so the next launch retries (S10).
-        when (val outcome = withContext(Dispatchers.IO) { Updater.checkDetailed(current) }) {
-            is Updater.CheckOutcome.Newer -> {
-                store.lastUpdateCheckAt = System.currentTimeMillis()
-                updateUi = UpdateUi.Offer(outcome.info)
-            }
-            Updater.CheckOutcome.UpToDate, Updater.CheckOutcome.NoRelease ->
-                store.lastUpdateCheckAt = System.currentTimeMillis()
-            Updater.CheckOutcome.Unavailable -> { /* offline: retry next launch */ }
-        }
-    }
-
-    // The Settings "Check for updates" button drops its find here; a manual ask always
-    // shows the offer, even for a version he skipped before.
-    LaunchedEffect(ManualUpdate.offer) {
-        ManualUpdate.offer?.let {
-            updateUi = UpdateUi.Offer(it)
-            ManualUpdate.offer = null
-        }
-    }
-
-    updateUi?.let { u ->
-        when (u) {
-            is UpdateUi.Offer -> AlertDialog(
-                onDismissRequest = { updateUi = null },
-                containerColor = Card,
-                shape = RoundedCornerShape(20.dp),
-                title = { Text("Zephyr ${u.info.versionName} is available", color = TextC) },
-                text = {
-                    Column {
-                        Text("You have ${BuildConfig.VERSION_NAME}.", color = Muted)
-                        if (u.info.notes.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            val maxNotes = (LocalConfiguration.current.screenHeightDp * 0.38f).dp
-                            Column(Modifier.heightIn(max = maxNotes).verticalScroll(rememberScrollState())) {
-                                u.info.notes.forEach {
-                                    if (it.startsWith("## ")) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(it.drop(3), fontWeight = FontWeight.Bold, color = TextC)
-                                    } else {
-                                        Text("\u2022 $it", color = TextC)
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                }
-                            }
-                        }
-                    }
-                },
-                confirmButton = { DialogConfirm("Update") { startUpdate(u.info) } },
-                dismissButton = { DialogDismiss("Later") { updateUi = null } },
-            )
-            is UpdateUi.Downloading -> AlertDialog(
-                onDismissRequest = {},
-                containerColor = Card,
-                shape = RoundedCornerShape(20.dp),
-                title = { Text("Downloading ${u.info.versionName}", color = TextC) },
-                text = {
-                    Column {
-                        LinearProgressIndicator(
-                            progress = { u.progress },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Orange,
-                            trackColor = Card,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text("${(u.progress * 100).toInt()}%", color = Muted)
-                    }
-                },
-                confirmButton = { DialogDismiss("Cancel") { updateJob?.cancel() } },
-            )
-            is UpdateUi.Failed -> AlertDialog(
-                onDismissRequest = { updateUi = null },
-                containerColor = Card,
-                shape = RoundedCornerShape(20.dp),
-                title = { Text("Update not installed", color = TextC) },
-                text = { Text(u.message, color = Muted) },
-                confirmButton = { DialogConfirm("OK") { updateUi = null } },
-            )
         }
     }
 }

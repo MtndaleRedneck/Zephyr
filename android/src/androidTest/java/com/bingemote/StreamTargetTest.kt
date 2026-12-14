@@ -42,38 +42,45 @@ class StreamTargetTest {
     private fun ok() = MockResponse().setResponseCode(200).setBody("{}")
     @Test fun capturedReceiverSurvivesSourceSwitchAndPausedOldReceiverBlocksIdleStop() {
         store.selectedSource = Source.ZEPHYR
-        val tapped = StreamTarget.capture(store)
+        val tapped = captureProductStreamTarget(store)
         store.selectedSource = Source.VLC
         zephyr.enqueue(ok()); StreamTarget.play(tapped, "http://127.0.0.1:8080/s/t/1", emptyList())
         assertTrue(com.zephyr.remote.StreamCoordinator.servedReceivers.contains(tapped))
         assertTrue(zephyr.takeRequest(3, TimeUnit.SECONDS)!!.path == "/play")
         assertNull(vlc.takeRequest(1, TimeUnit.SECONDS))
-        val other = StreamTarget.capture(store)
-        com.zephyr.remote.StreamCoordinator.servedReceivers.clear()
-        com.zephyr.remote.StreamCoordinator.servedReceivers.add(tapped)
-        com.zephyr.remote.StreamCoordinator.servedReceivers.add(other)
-        val policy = com.zephyr.remote.StreamIdlePolicy()
-        repeat(5) {
-            zephyr.enqueue(MockResponse().setBody("{\"state\":\"Paused\"}"))
-            vlc.enqueue(MockResponse().setBody("{\"state\":\"stopped\"}"))
-            org.junit.Assert.assertFalse(policy.tick(true, 0, com.zephyr.remote.StreamCoordinator.receiverState()))
-            assertTrue(zephyr.takeRequest(3, TimeUnit.SECONDS)!!.path == "/control/status")
-            assertTrue(vlc.takeRequest(3, TimeUnit.SECONDS)!!.path == "/requests/status.json")
+        val helper = TlsFakePlayer.server()
+        try {
+            ZephyrTestSeed.seedHelper(store, "127.0.0.1", helper.port)
+            val other = captureProductStreamTarget(store)
+            com.zephyr.remote.StreamCoordinator.servedReceivers.clear()
+            com.zephyr.remote.StreamCoordinator.servedReceivers.add(tapped)
+            com.zephyr.remote.StreamCoordinator.servedReceivers.add(other)
+            val policy = com.zephyr.remote.StreamIdlePolicy()
+            repeat(5) {
+                zephyr.enqueue(MockResponse().setBody("{\"state\":\"Paused\"}"))
+                helper.enqueue(MockResponse().setBody("{\"state\":\"stopped\"}"))
+                org.junit.Assert.assertFalse(policy.tick(true, 0, com.zephyr.remote.StreamCoordinator.receiverState()))
+                assertTrue(zephyr.takeRequest(3, TimeUnit.SECONDS)!!.path == "/control/status")
+                assertTrue(helper.takeRequest(3, TimeUnit.SECONDS)!!.path == "/vlc/relay")
+            }
+            val stoppedPolicy = com.zephyr.remote.StreamIdlePolicy()
+            repeat(5) { tick ->
+                zephyr.enqueue(MockResponse().setBody("{\"state\":\"stopped\"}"))
+                helper.enqueue(MockResponse().setBody("{\"state\":\"stopped\"}"))
+                org.junit.Assert.assertEquals(tick == 4, stoppedPolicy.tick(true, 0, com.zephyr.remote.StreamCoordinator.receiverState()))
+                assertTrue(zephyr.takeRequest(3, TimeUnit.SECONDS)!!.path == "/control/status")
+                assertTrue(helper.takeRequest(3, TimeUnit.SECONDS)!!.path == "/vlc/relay")
+            }
+        } finally {
+            com.zephyr.remote.StreamCoordinator.servedReceivers.clear()
+            ZephyrTestSeed.clearHelper(store)
+            helper.shutdown()
         }
-        val stoppedPolicy = com.zephyr.remote.StreamIdlePolicy()
-        repeat(5) { tick ->
-            zephyr.enqueue(MockResponse().setBody("{\"state\":\"stopped\"}"))
-            vlc.enqueue(MockResponse().setBody("{\"state\":\"stopped\"}"))
-            org.junit.Assert.assertEquals(tick == 4, stoppedPolicy.tick(true, 0, com.zephyr.remote.StreamCoordinator.receiverState()))
-            assertTrue(zephyr.takeRequest(3, TimeUnit.SECONDS)!!.path == "/control/status")
-            assertTrue(vlc.takeRequest(3, TimeUnit.SECONDS)!!.path == "/requests/status.json")
-        }
-        com.zephyr.remote.StreamCoordinator.servedReceivers.clear()
     }
     @Test fun vlcSelected_phoneMovieGoesToVlcOnly() {
         store.selectedSource = Source.VLC
         vlc.enqueue(ok())
-        StreamTarget.play(store, "http://192.168.1.9:47888/movie/abc/Phone%20Movie.mkv",
+        StreamTarget.play(captureProductStreamTarget(store), "http://192.168.1.9:47888/movie/abc/Phone%20Movie.mkv",
             listOf("http://192.168.1.9:47888/sub/0"))
         val hit = vlc.takeRequest(3, TimeUnit.SECONDS)
         assertNotNull("VLC never got in_play", hit)
@@ -86,7 +93,7 @@ class StreamTargetTest {
     @Test fun zephyrSelected_phoneMovieGoesToZephyrOnly() {
         store.selectedSource = Source.ZEPHYR
         zephyr.enqueue(ok())
-        StreamTarget.play(store, "http://192.168.1.9:47888/movie/abc/Phone%20Movie.mkv", listOf("http://192.168.1.9:47888/sub/0"))
+        StreamTarget.play(captureProductStreamTarget(store), "http://192.168.1.9:47888/movie/abc/Phone%20Movie.mkv", listOf("http://192.168.1.9:47888/sub/0"))
         val hit = zephyr.takeRequest(3, TimeUnit.SECONDS)
         assertNotNull("zephyr never got /play", hit)
         assertTrue(hit!!.path!!.startsWith("/play"))

@@ -63,6 +63,8 @@ fun MouseScreen(remote: RemoteState, startKeyboardOpen: Boolean = false, onBack:
     val host = remote.liveHost
     val port = remote.livePort
     val token = remote.liveToken
+    // Rebinding these displayed endpoint fields retires any accepted old press.
+    DisposableEffect(host, port, token) { onDispose { remote.releaseOwnedMouseButtons() } }
 
     // The live mouse connection: frames while it is open, plain HTTP when it is not.
     // Source routing (protocol.md): only open it when VLC is the selected source -
@@ -95,7 +97,7 @@ fun MouseScreen(remote: RemoteState, startKeyboardOpen: Boolean = false, onBack:
     DisposableEffect(lifecycleOwner, live) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
             when (ev) {
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { away = true; live?.pause() }
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { away = true; remote.releaseOwnedMouseButtons(); live?.pause() }
                 androidx.lifecycle.Lifecycle.Event.ON_START -> { away = false; live?.resume() }
                 else -> {}
             }
@@ -122,18 +124,25 @@ fun MouseScreen(remote: RemoteState, startKeyboardOpen: Boolean = false, onBack:
     }
     DisposableEffect(commands) { onDispose {
         commands.close()
-        // Best-effort release of EVERY button this screen can hold (left and
-        // right) when leaving: releasing only "left" would strand a held right
-        // button pressed on the PC. Not a guarantee: a press already draining
-        // through the command channel can land after these releases, and the
-        // fire-and-forget queue itself can drop them if the line is down.
-        HelperClient.io.execute { try { InputRouter.button(remote, "left", false) } catch (_: Exception) {} }
-        HelperClient.io.execute { try { InputRouter.button(remote, "right", false) } catch (_: Exception) {} }
+        remote.releaseOwnedMouseButtons()
     } }
     fun fire(block: () -> Unit): Boolean {
         val queued = commands.trySend(block).isSuccess
         if (!queued) helperOk = false
         return queued
+    }
+
+    fun fireButton(button: String, down: Boolean) {
+        if (away) return
+        val epoch = remote.mouseButtonOwners.epoch()
+        val tap = if (down) InputRouter.buttonTap(remote.store) else null
+        fire { InputRouter.button(remote, epoch, button, down, tap) }
+    }
+    fun fireClick(button: String) {
+        if (away) return
+        val epoch = remote.mouseButtonOwners.epoch()
+        val tap = InputRouter.buttonTap(remote.store)
+        fire { InputRouter.button(remote, epoch, button, true, tap); InputRouter.button(remote, epoch, button, false) }
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -214,7 +223,7 @@ fun MouseScreen(remote: RemoteState, startKeyboardOpen: Boolean = false, onBack:
                                 dragging = true
                                 dragLatched = true
                                 tapHaptic(view, remote.store.haptics)
-                                fire { InputRouter.button(remote, "left", true) }
+                                fireButton("left", true)
                             }
                         }
 
@@ -291,15 +300,15 @@ if (lastX != 0f || lastY != 0f) fire { InputRouter.move(remote, lastX * remote.s
                         when {
                             dragging && !longPressFired && !moved && duration < 400 -> {
                                 dragLatched = false
-                                fire { InputRouter.button(remote, "left", false) }
+                                fireButton("left", false)
                             }
                             dragging -> { /* stays held until a later tap */ }
                             !moved && duration < 400 -> {
                                 tapHaptic(view, remote.store.haptics)
                                 if (sawSecond && System.currentTimeMillis() - secondDownAt < 350) {
-                                    fire { InputRouter.button(remote, "right", true); InputRouter.button(remote, "right", false) }
+                                    fireClick("right")
                                 } else if (!sawSecond) {
-                                    fire { InputRouter.button(remote, "left", true); InputRouter.button(remote, "left", false) }
+                                    fireClick("left")
                                 }
                             }
                         }
@@ -468,9 +477,9 @@ if (lastX != 0f || lastY != 0f) fire { InputRouter.move(remote, lastX * remote.s
         // Bottom: click buttons (the gestures live on the pad itself now)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp)) {
             Row(Modifier.fillMaxWidth()) {
-                MouseButton("Left click", "left", remote.store.haptics, Modifier.weight(1f).height(84.dp)) { b, d -> fire { InputRouter.button(remote, b, d) } }
+                MouseButton("Left click", "left", remote.store.haptics, Modifier.weight(1f).height(84.dp)) { b, d -> fireButton(b, d) }
                 Spacer(Modifier.width(12.dp))
-                MouseButton("Right click", "right", remote.store.haptics, Modifier.weight(1f).height(84.dp)) { b, d -> fire { InputRouter.button(remote, b, d) } }
+                MouseButton("Right click", "right", remote.store.haptics, Modifier.weight(1f).height(84.dp)) { b, d -> fireButton(b, d) }
             }
         }
     }

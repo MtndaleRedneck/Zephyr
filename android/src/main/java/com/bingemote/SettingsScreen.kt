@@ -84,7 +84,6 @@ fun SettingsScreen(
     var lockControls by remember { mutableStateOf(store.lockScreenControls) }
     var permissionPopup by remember { mutableStateOf(false) }
     var showVolumeOnPc by remember { mutableStateOf(store.showVolumeOnPc) }
-    var flash by remember { mutableStateOf(store.buttonFlash) }
     var pickingMovies by remember { mutableStateOf(false) }
     var keepAwake by remember { mutableStateOf(store.keepAwake) }
     if (permissionPopup) {
@@ -101,50 +100,15 @@ fun SettingsScreen(
             dismissButton = { DialogDismiss("Not now") { permissionPopup = false } },
         )
     }
-    val configScope = rememberCoroutineScope()
-    var configReadbackRun by remember { mutableStateOf(0) }
-    // The helper owns the real state: read it back so both toggles reflect the PC, not
-    // just the phone's memory. Helpers without a key leave it absent and the phone-local
-    // value stands (best-effort, same as the POST).
-    LaunchedEffect(Unit) {
-        // The effect's ORIGIN generation: the response applies only while the pairing it
-        // was started under is still live.
-        val effectGen = store.pairingGeneration
-        val run = configReadbackRun
-        configScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                // ONE coherent snapshot+generation captured here on IO, never on Main
-                // (B5); an unpaired snapshot (blank token) skips the readback.
-                val (snap, snapGen) = store.helperVlcSnapshotWithGeneration()
-                if (snap.endpoint.token.isBlank() || snapGen != effectGen) return@launch
-                val cfg = HelperClient.getConfig(snap.endpoint.host, snap.endpoint.port, snap.endpoint.token)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    // Reject again at the apply moment: a re-pair mid-fetch (generation
-                    // moved) or a local toggle since the read started (run superseded)
-                    // makes this response stale - the phone-local values stand. The apply
-                    // now also lands on Main, not on the IO fetch thread.
-                    if (store.pairingGeneration != effectGen || configReadbackRun != run) return@withContext
-                    if (cfg.has("volumeOsd")) {
-                        val on = cfg.getBoolean("volumeOsd")
-                        showVolumeOnPc = on; store.showVolumeOnPc = on
-                    }
-                    if (cfg.has("keepAwake")) {
-                        val on = cfg.getBoolean("keepAwake")
-                        keepAwake = on; store.keepAwake = on
-                    }
-                }
-            } catch (_: Exception) { }
-        }
-    }
+    val writePcSetting = rememberPcSettingsWriter(store,
+        onKeepAwake = { keepAwake = it; store.keepAwake = it },
+        onVolumeOsd = { showVolumeOnPc = it; store.showVolumeOnPc = it },
+    )
     if (pickingMovies) {
         FolderPickerScreen(
             remote,
             pickerListState,
-            onPick = {
-            // The Zephyr picker already saved on the player; moviesPath is VLC's setting.
-            if (store.selectedSource != Source.ZEPHYR) store.moviesPath = it
-            pickingMovies = false
-        },
+            onPick = { pickingMovies = false },
             onCancel = { pickingMovies = false },
         )
         return
@@ -188,19 +152,7 @@ fun SettingsScreen(
         SettingsSection("PC power") {
             ToggleRow("Keep PC awake while watching", keepAwake, haptics) {
                 keepAwake = it; store.keepAwake = it
-                configReadbackRun++   // supersede any in-flight read-back
-                // The tap's pairing generation: the POST must reach the PC the tap was
-                // made against, never a PC paired between the tap and execution.
-                val tapGen = store.pairingGeneration
-                configScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    // ONE coherent snapshot captured here on IO, never on Main (B5). A
-                    // generation moved since the tap = a different PC: the phone-local
-                    // choice stands and the POST drops - the same honest no-op as a
-                    // failure, no claim the new PC was configured.
-                    val (snap, snapGen) = store.helperVlcSnapshotWithGeneration()
-                    if (snap.endpoint.token.isBlank() || snapGen != tapGen) return@launch
-                    try { HelperClient.setKeepAwake(snap.endpoint.host, snap.endpoint.port, snap.endpoint.token, it) } catch (_: Exception) { }
-                }
+                writePcSetting(PcSettingsController.Flag.KEEP_AWAKE, it)
             }
             Spacer(Modifier.height(4.dp))
             Text("Screen can still turn off. Minimized VLC sleeps normally.", color = Muted, fontSize = 11.3.sp)
@@ -257,7 +209,7 @@ fun SettingsScreen(
                 onTap = { pickingMovies = true },
                 background = OrangeGradient,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                corner = 16.dp,
+                corner = 14.dp,
                 hapticsOn = haptics,
             ) {
                 Text(
@@ -281,7 +233,8 @@ fun SettingsScreen(
                 onTap = { pickPhoneTree.launch(null) },
                 background = OrangeGradient,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                corner = 16.dp,
+                corner = 14.dp,
+                hapticsOn = haptics,
             ) {
                 Text(
                     "Browse phone folders",
@@ -311,70 +264,18 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(14.dp))
 
-        SettingsSection("Feel") {
-            ToggleRow("Vibrate on press", haptics, haptics, buzzWhenEnabling = true) { haptics = it; store.haptics = it }
-            Spacer(Modifier.height(9.dp))
-            ToggleRow("Notification shade controls", lockControls, haptics) {
+        LookAndFeelSection(haptics, lockControls, showVolumeOnPc,
+            onHaptics = { haptics = it; store.haptics = it },
+            onLockControls = {
                 lockControls = it; store.lockScreenControls = it
                 if (it && !MediaControls.allowed(context)) permissionPopup = true
                 MediaControls.sync(context, store)
-            }
-            Spacer(Modifier.height(9.dp))
-            ToggleRow("Show volume on PC screen", showVolumeOnPc, haptics) {
+            },
+            onVolumeOsd = {
                 showVolumeOnPc = it; store.showVolumeOnPc = it
-                configReadbackRun++   // supersede any in-flight read-back
-                // The tap's pairing generation: the POST must reach the PC the tap was
-                // made against, never a PC paired between the tap and execution.
-                val tapGen = store.pairingGeneration
-                configScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    // ONE coherent snapshot captured here on IO, never on Main (B5). A
-                    // generation moved since the tap = a different PC: the phone-local
-                    // choice stands and the POST drops - the same honest no-op as a
-                    // failure, no claim the new PC was configured.
-                    val (snap, snapGen) = store.helperVlcSnapshotWithGeneration()
-                    if (snap.endpoint.token.isBlank() || snapGen != tapGen) return@launch
-                    try { HelperClient.setVolumeOsd(snap.endpoint.host, snap.endpoint.port, snap.endpoint.token, it) } catch (_: Exception) { }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text("Button flash", color = TextC, fontSize = 15.sp)
-            Spacer(Modifier.height(10.dp))
-            ChoiceRow(
-                options = listOf(1 to "All buttons", 0 to "Skip rings only"),
-                selected = flash,
-                haptics = haptics,
-            ) { flash = it; store.buttonFlash = it }
-
-        }
-        Spacer(Modifier.height(14.dp))
-
-        SettingsSection("Accent color") {
-            val accentView = androidx.compose.ui.platform.LocalView.current
-            // Saved as a colour, so the order here is free to change. Two rows of four.
-            AccentSwatches.withIndex().chunked(4).forEach { row ->
-                // Equal-width cells; both rows hold four.
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (row.size < 4) Spacer(Modifier.weight((4 - row.size) / 2f))
-                    row.forEach { (i, col) ->
-                        val on = AccentPrefs.accent == col
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Box(
-                                Modifier.size(48.dp).clip(CircleShape)
-                                    .semantics { contentDescription = "Accent color, ${AccentNames[i]}"; selected = on }
-                                    .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { tapHaptic(accentView, haptics); AccentPrefs.choose(col) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                // Selected: a white ring on the card with a gap, then a smaller swatch, so the ring never sits on the swatch edge.
-                                if (on) Box(Modifier.size(46.dp).border(2.dp, TextC, CircleShape), contentAlignment = Alignment.Center) {
-                                    Box(Modifier.size(36.dp).clip(CircleShape).background(col))
-                                } else Box(Modifier.size(42.dp).clip(CircleShape).background(col))
-                            }
-                        }
-                    }
-                    if (row.size < 4) Spacer(Modifier.weight((4 - row.size) / 2f))
-                }
-            }
-        }
+                writePcSetting(PcSettingsController.Flag.VOLUME_OSD, it)
+            },
+        )
         Spacer(Modifier.height(14.dp))
 
         SettingsSection("Phone can't connect?") {
@@ -453,7 +354,7 @@ fun SettingsScreen(
                 },
                 background = OrangeGradient,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                corner = 16.dp,
+                corner = 14.dp,
                 enabled = !checking,
             ) {
                 Text(

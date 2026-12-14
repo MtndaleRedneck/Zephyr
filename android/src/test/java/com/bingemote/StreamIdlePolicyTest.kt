@@ -80,4 +80,12 @@ class StreamIdlePolicyTest {
         assertEquals(UNKNOWN, StreamIdlePolicy.mapState(null))
         assertEquals(UNKNOWN, StreamIdlePolicy.mapState("opening"))
     }
+
+    @Test fun freshHandoffGraceDoesNotLoseTheServiceOnAnOldIdleTick() {
+        val policy = StreamIdlePolicy()
+        repeat(4) { assertFalse(policy.tick(false, 0, UNKNOWN)) }
+        assertFalse(policy.tick(false, 0, UNKNOWN, awaitingFirstFetch = true))
+        assertTrue(policy.tick(false, 0, UNKNOWN))
+    }
+
 }

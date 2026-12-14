@@ -7,16 +7,30 @@ import org.junit.Rule
 import org.junit.Test
 
 class DisconnectedPlaybackTest {
-    // Pairing residue is process- and disk-wide: the polling tests pair for real, so
-    // every test starts and ends unpaired. Order-independent.
-    @org.junit.Before fun resetPairing() {
-        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        ZephyrTestSeed.cleanup(ctx)
-        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().clear().commit()
-        ctx.getSharedPreferences("secrets", android.content.Context.MODE_PRIVATE).edit().clear().commit()
-    }
-    @org.junit.After fun cleanSecurePairing() { ZephyrTestSeed.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
     @get:Rule val failureDump = FailureDumpRule()
+
+    // Pairing residue is process- and disk-wide (see HapticTickTest.seedPrefsPaired):
+    // the two polling tests pair for real, so every test starts and ends unpaired,
+    // mirroring DisconnectedHomeUiTest. Order-independent.
+    @org.junit.Before fun resetPairing() = FixtureTeardown.resetPlayback(InstrumentationRegistry.getInstrumentation().targetContext)
+    @org.junit.After fun clearPairing() = FixtureTeardown.cleanup(InstrumentationRegistry.getInstrumentation().targetContext)
+
+    @Test fun appDisconnectedTapKeepsStateAndSendsNothing() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val stub = HapticTickTest.StatusStub(); stub.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        try {
+            HapticTickTest.seedPrefs(ctx, false, stub.port)
+            val remote = RemoteState(ctx, Store(ctx), scope)
+            remote.debugSeedStatus()
+            remote.debugForceStatus(unreachable = true, helperDown = true)
+            val before = remote.status
+            remote.togglePause()
+            delay(400)
+            assertEquals(before, remote.status)
+            assertTrue(stub.commands.isEmpty())
+        } finally { scope.cancel(); stub.stop() }
+    }
 
     @Test fun disconnectedPresentationReadsZeroButKeepsCache() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -38,23 +52,6 @@ class DisconnectedPlaybackTest {
             remote.pollOnce()
             assertFalse(remote.unreachable)
             assertEquals(remote.status, remote.shownStatus) // real values return on reconnect
-        } finally { scope.cancel(); stub.stop() }
-    }
-
-    @Test fun appDisconnectedTapKeepsStateAndSendsNothing() = runBlocking {
-        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val stub = HapticTickTest.StatusStub(); stub.start()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        try {
-            HapticTickTest.seedPrefs(ctx, false, stub.port)
-            val remote = RemoteState(ctx, Store(ctx), scope)
-            remote.debugSeedStatus()
-            remote.debugForceStatus(unreachable = true, helperDown = true)
-            val before = remote.status
-            remote.togglePause()
-            delay(400)
-            assertEquals(before, remote.status)
-            assertTrue(stub.commands.isEmpty())
         } finally { scope.cancel(); stub.stop() }
     }
 

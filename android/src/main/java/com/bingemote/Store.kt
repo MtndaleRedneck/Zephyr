@@ -27,6 +27,7 @@ class Store internal constructor(
         // 1.9 removals: the seek bar is always on top and reconnect is always on.
         // Drop the retired keys so no stale setting lingers on existing installs.
         prefs.edit().remove("seekOnTop").remove("autoReconnect").remove("cancelStyle").apply()
+        if (prefs.contains("buttonFlash")) prefs.edit().remove("buttonFlash").apply()
     }
 
     /** True when the Keystore-backed store could not open this launch (teardown C11).
@@ -92,6 +93,9 @@ class Store internal constructor(
     var moviesPath: String
         get() = normalizeWinPath(prefs.getString("moviesPath", "") ?: "")
         set(v) = prefs.edit().putString("moviesPath", normalizeWinPath(v)).apply()
+
+    fun setMoviesPathIfCurrent(v: String, gen: Long): Boolean =
+        runIfPairingCurrent(gen) { moviesPath = v; true } ?: false
 
     /** Conditional moviesPath write: lands ONLY while the pairing is still the one [ep]
      *  was captured from (same endpoint identity), atomically under the pairing write
@@ -168,11 +172,6 @@ class Store internal constructor(
         get() = prefs.getBoolean("demoControls", false)
         set(v) = prefs.edit().putBoolean("demoControls", v).apply()
 
-    /** Press flash on the home screen: 0 = skip rings only, 1 = every button. */
-    var buttonFlash: Int
-        get() = prefs.getInt("buttonFlash", 1).coerceIn(0, 1)
-        set(v) = prefs.edit().putInt("buttonFlash", v).apply()
-
     var setupDone: Boolean
         get() = prefs.getBoolean("setupDone", false)
         set(v) = prefs.edit().putBoolean("setupDone", v).apply()
@@ -210,6 +209,8 @@ class Store internal constructor(
     fun zephyrTarget(): ZephyrTarget? = try {
         zephyrRecord.read { targetOf(zephyrPairing()) }
     } catch (e: SecureStoreUnavailable) { null }
+    /** UI gesture capture never waits for a pairing write or loads a different record later. */
+    internal fun peekZephyrTarget(): ZephyrTarget? = zephyrRecord.peek()
     private fun targetOf(st: ZephyrCredential.State): ZephyrTarget? =
         (st as? ZephyrCredential.State.Secure)?.credential?.let { ZephyrTarget(it.host, it.port, it.token, it.pcId, it.pinHex) }
 
@@ -371,6 +372,38 @@ class Store internal constructor(
     /** Atomic check+run gate for live-state publishes: [block] runs only while the pairing generation is still
      *  [gen], inside the SAME lock every pairing mutation takes, so a repair or forget can never slip between the
      *  check and the publish. [block] must be pure in-memory state assignment - no IO and no suspension under the lock. */
+    internal val folderPickerSelectionCorner get() = 16
+    internal val folderPickerSynthesizesFallbackUp get() = true
+    internal val folderPickerBackNavigatesUp get() = true
+
+    internal fun productFolderLoader(): ((String, (String, String) -> String) -> FolderLoad)? =
+        zephyrFolderLoader(this)
+
+    internal fun moviePlayTarget(generation: Long): VlcMovieRequest.Target? = SecurePairSave.underWriteLock {
+        if (pairingGeneration != generation) null else {
+            val tuple = helperVlcSnapshot()
+            val record = (helperPairing() as? PairedCredential.State.Secure)?.credential
+            if (record == null || secureStoreBroken) null
+            else VlcMovieRequest.Target(record, tuple.vlcPort, tuple.vlcPassword)
+        }
+    }
+
+    internal fun folderPickerRecord(): Pair<PairedCredential, Long>? = SecurePairSave.underWriteLock {
+        (helperPairing() as? PairedCredential.State.Secure)?.credential?.let { it to pairingGeneration }
+    }
+
+    internal fun captureAutoSetupRecord(): PairedCredential? = SecurePairSave.underWriteLock {
+        (helperPairing() as? PairedCredential.State.Secure)?.credential
+    }
+
+    internal fun autoSetupRecordCurrent(record: PairedCredential): Boolean = SecurePairSave.underWriteLock {
+        (helperPairing() as? PairedCredential.State.Secure)?.credential?.encode() == record.encode()
+    }
+
+    internal fun autoSetupHasPassword(record: PairedCredential): Boolean = SecurePairSave.underWriteLock {
+        autoSetupRecordCurrent(record) && vlcPassword.isNotBlank()
+    }
+
     internal fun <T> runIfPairingCurrent(gen: Long, block: () -> T): T? =
         SecurePairSave.underWriteLock { if (PairingPublication.version == gen) block() else null }
 
@@ -433,12 +466,6 @@ private fun openSecrets(context: Context): android.content.SharedPreferences = t
 }
 
 enum class Source { VLC, ZEPHYR }
-
-/** VLC sometimes hands back mixed separators ("Desktop\/Movies"); store and show one clean form. Keeps a leading "\\" (network share) intact. */
-private fun normalizeWinPath(p: String): String =
-    // Lambda replacement on purpose: a "\" string replacement is an invalid escape and throws on a match.
-    p.trim().replace('/', '\\').replace(Regex("(?<=.)\\\\{2,}")) { "\\" }
-
 /** Every install opens on Home (teardown A1); pairing starts from Settings, never forced. */
 internal fun initialScreenForConfiguredInstall(configured: Boolean): String = "main"
 

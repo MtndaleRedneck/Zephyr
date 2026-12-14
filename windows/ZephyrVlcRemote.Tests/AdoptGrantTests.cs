@@ -202,4 +202,32 @@ public class AdoptGrantTests
         Assert.True(replay.Served);
         Assert.True(replay.Replayed);
     }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FirstServeSaveFailureRestoresPartiallyPopulatedMarkers(bool idOnly)
+    {
+        var (phone, saves) = FreshPhone();
+        var originalUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        string? priorId = idOnly ? "loaded-id" : null;
+        DateTime? priorUtc = idOnly ? null : originalUtc;
+        phone.AdoptRequestId = priorId;
+        phone.AdoptServedAtUtc = priorUtc;
+        var recovered = Rehydrate(phone);
+        var now = originalUtc.AddMinutes(1);
+        var bad = AdoptGrant.Serve(recovered, () => "fixture-password", "new-id", now,
+            () => throw new InvalidOperationException("fixture save failure"));
+        Assert.True(bad.Failed);
+        Assert.False(bad.Served);
+        Assert.Null(bad.Password);
+        Assert.False(recovered.AdoptSpent);
+        Assert.Equal(priorId, recovered.AdoptRequestId);
+        Assert.Equal(priorUtc, recovered.AdoptServedAtUtc);
+        var retry = AdoptGrant.Serve(recovered, () => "fixture-password", "new-id", now, () => saves.Add(true));
+        Assert.True(retry.Served);
+        Assert.Equal("new-id", recovered.AdoptRequestId);
+        Assert.Equal(now, recovered.AdoptServedAtUtc);
+        Assert.Single(saves);
+    }
+
 }

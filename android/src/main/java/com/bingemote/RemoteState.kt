@@ -32,6 +32,7 @@ class RemoteState(
 ) {
     var status by mutableStateOf<VlcStatus?>(null)
         private set
+    private var statusGen by mutableStateOf<Long?>(null)
     var unreachable by mutableStateOf(false)
         private set
 
@@ -117,7 +118,7 @@ class RemoteState(
         movedGate.clear(); helperMovedTo = null
         // Poll-derived state described the old PC. Reset it to "connecting" here, on Main, after the pairing write (which ran on IO before this):
         // a stale poll block either ran earlier (this overwrites it) or sees a different token and publishes nothing.
-        status = null; failures = 0; helperFailures = 0; helperDownAt = 0L; closedPolls = 0; lastConnectedAt = 0L
+        status = null; statusGen = null; subtitleFolderGen = null; failures = 0; helperFailures = 0; helperDownAt = 0L; closedPolls = 0; lastConnectedAt = 0L
         unreachable = false; setVlcClosed(false); vlcRefused = false; helperDown = false; helperNotice = false; unpaired = false
         winVolume = null; connecting = true; muted = false; keyChanged = false   // keyChanged is recomputed from shared state on the next poll
     }
@@ -211,15 +212,22 @@ class RemoteState(
         pollJob = null
     }
 
+    internal val mouseButtonOwners = MouseButtonOwners()
+    internal fun releaseOwnedMouseButtons() {
+        val epoch = mouseButtonOwners.invalidate()
+        HelperClient.io.execute { mouseButtonOwners.releaseBefore(epoch) }
+    }
+
     fun selectSource(source: Source) {
         if (store.selectedSource == source) return
+        releaseOwnedMouseButtons()
         store.selectedSource = source
         shownSource = source
         MediaControls.sync(app, store)
-        status = null; winVolume = null; pickedSubtitle = null
+        status = null; statusGen = null; winVolume = null; pickedSubtitle = null
         // Helper-only subtitle work must not outlive the source it belonged to.
-        subtitleRequest++; subtitleListRequest++; subtitleFolder = null; pickedSubtitleFile = null
-        subtitleListLoading = false; subtitleMutationLoading = false; subtitleListInFlight = false
+        vlcSourceEpoch++; subtitleRequest++; subtitleListRequest++; subtitleFolder = null; subtitleFolderGen = null; pickedSubtitleFile = null
+        subtitleListLoading = false; subtitleMutationLoading = false; subtitleListFlight.invalidate()
         muted = false; setVlcClosed(false); vlcRefused = false
         helperDown = false; helperNotice = false; helperMovedTo = null; movedGate.clear(); unpaired = false
         zephyrGate.clear(); zephyrMovedTo = null; zephyrPairAgainFor = null
@@ -416,14 +424,21 @@ class RemoteState(
         // While VLC is closed, re-check it every 4th cycle instead of every cycle (fewer
         // dead-end requests); the helper ping still runs every cycle either way.
         val skipVlc = vlcClosed && (closedPolls++ % CmdPolicy.CLOSED_POLL_EVERY != 0)
+        val pollSourceEpoch = vlcSourceEpoch
         // One locked read is this poll's target: the VLC status call, the helper call and any heal of a refusal all refer to this PC.
-        val pollSnap = withContext(Dispatchers.IO) { store.helperVlcSnapshot() }   // locked read stays off Main
+        val (pollSnap, pollRecord, pollGeneration) = withContext(Dispatchers.IO) {
+            SecurePairSave.underWriteLock {
+                val snapshot = store.helperVlcSnapshot()
+                Triple(snapshot, (store.helperPairing() as? PairedCredential.State.Secure)?.credential, store.pairingGeneration)
+            }
+        }
+        if (pollRecord == null) return
         val vlcDeferred = if (skipVlc) null
-            else scope.async { twiceIO { Vlc.status(pollSnap.endpoint.host, pollSnap.vlcPort, pollSnap.vlcPassword) } }
+            else scope.async { twiceIO { Vlc.statusHeld(pollRecord) } }
         val volEp = pollSnap.endpoint
         val volDeferred = if (volEp.token.isNotBlank())
             scope.async {
-                try { twiceIO { HelperClient.volumeGet(volEp.host, volEp.port, volEp.token) } }
+                try { twiceIO { HelperClient.volumeGet(volEp.host, volEp.port, volEp.token, expectedRecord = pollRecord) } }
                 catch (e: HelperClient.BadToken) { throw e }
                 catch (e: HelperClient.KeyChanged) { throw e }
                 catch (e: Exception) { null }
@@ -432,15 +447,30 @@ class RemoteState(
         // The helper's answer counts even when VLC's does not: the volume reading used to
         // be thrown away on the VLC-failure path, leaving the row stuck at its last value.
         if (volDeferred != null) {
-            // A latch set by a passing LAN impostor heals when a handshake-only probe sees the stored key again.
-            if (KeyChangeState.isChanged(HelperClient.pairingSource()?.pcId)) withContext(Dispatchers.IO) { runCatching { HelperClient.healKeyChange(HelperClient.pairingSource()?.pcId ?: "") } }
-            keyChanged = KeyChangeState.isChanged(HelperClient.pairingSource()?.pcId)   // recomputed from shared state; only a proven stored key lifts it
-            val vm = try { volDeferred.await() } catch (e: HelperClient.BadToken) { if (samePollPc(pollSnap)) unpaired = true; null } catch (e: HelperClient.KeyChanged) { if (samePollPc(pollSnap)) keyChanged = true; null }
-            // Every helper outcome below describes the PC this poll targeted; if the pairing changed meanwhile none of it is published.
-            if (!samePollPc(pollSnap)) return
+            var tokenRejected = false
+            var networkKeyChange = false
+            val vm = try { volDeferred.await() }
+            catch (e: HelperClient.BadToken) { tokenRejected = true; null }
+            catch (e: HelperClient.KeyChanged) { networkKeyChange = !e.localGate; null }
+            if (store.pairingGeneration != pollGeneration || store.selectedSource != Source.VLC ||
+                vlcSourceEpoch != pollSourceEpoch || !samePollPc(pollSnap)) return
+            // Only probe the record that produced this poll, never whatever is current later.
+            val pcId = pollRecord.pcId
+            if (KeyChangeState.isChanged(pcId)) {
+                withContext(Dispatchers.IO) { runCatching { HelperClient.healKeyChange(pcId) } }
+                if (store.pairingGeneration != pollGeneration) {
+                    KeyChangeState.mark(pcId)
+                    return
+                }
+            }
+            if (store.selectedSource != Source.VLC || vlcSourceEpoch != pollSourceEpoch || !samePollPc(pollSnap)) return
+            keyChanged = networkKeyChange || KeyChangeState.isChanged(pcId)
+            if (tokenRejected) unpaired = true
             if (vm != null) {
                 helperFailures = 0
-                if (System.currentTimeMillis() - localMuteAt > 1500) muted = vm.mute
+                val (displayedMute, remainingGrace) = muteGrace.resolve(pollGeneration, android.os.SystemClock.elapsedRealtime(), vm.mute)
+                muteGrace = remainingGrace
+                muted = displayedMute
                 pcUpdateVersion = vm.updateVersion
                 helperDown = false
                 helperDownAt = 0L
@@ -453,14 +483,13 @@ class RemoteState(
                 // change that is still landing (that overwrite made the number jump back).
                 if (System.currentTimeMillis() - localVolumeAt > 1500) winVolume = vm.volume
             } else {
-                // One blip keeps the last reading; two in a row means the helper is really gone.
-                helperFailures++
-                if (helperFailures >= 2) {
-                    if (!helperDown) helperDownAt = System.currentTimeMillis()
-                    helperDown = true; winVolume = null
-                }
-                helperNotice = helperDown && !unpaired &&
-                    System.currentTimeMillis() - helperDownAt >= 5000
+                val health = helperPollMiss(helperFailures, helperDownAt, helperDown, unpaired,
+                    System.currentTimeMillis())
+                helperFailures = health.misses
+                helperDownAt = health.downAt
+                helperDown = health.down
+                if (health.misses >= 2) winVolume = null
+                helperNotice = health.showNotice
             }
         } else winVolume = null
         // A cached VLC-closed state must not mask a subsequent loss of the PC.
@@ -476,7 +505,9 @@ class RemoteState(
             // embedded tag seconds into playback, and treating that flip as a new video
             // wiped the subtitle pick and folder mid-startup. The title shown is the
             // remembered hand-off name for phone serves (Vlc.displayTitle).
+            if (store.pairingGeneration != pollGeneration || vlcSourceEpoch != pollSourceEpoch) return
             status = s.copy(title = Vlc.displayTitle(s, store.lastStreamPlayName))
+            statusGen = pollGeneration
             lastConnectedAt = android.os.SystemClock.elapsedRealtime()
             // A new video clears the remembered subtitle pick; the sheet then shows the
             // file's own selected track instead of a checkmark from the previous video.
@@ -490,6 +521,7 @@ class RemoteState(
                 pickedSubtitle = null
                 pickedSubtitleFile = null
                 subtitleFolder = null
+                subtitleFolderGen = null
             }
             failures = 0
             unreachable = false
@@ -499,28 +531,38 @@ class RemoteState(
             connecting = false
             expectingVlc = false
         } catch (e: Vlc.BadAuth) {
-            if (!samePollPc(pollSnap)) return
-            lastConnectedAt = 0L
-            // The one automatic heal: adopt the PC's current password once. The phone never
-            // pushes its stored copy at the PC - a refusal can be an intentional PC change.
-            val healed = withContext(Dispatchers.IO) { VlcAuthRepair.tryHealOnce(store, pollSnap.endpoint.token) }
-            if (!samePollPc(pollSnap)) return   // guard before ANY write, including clearing the refusal
-            if (healed) { vlcRefused = false; return } // the next poll uses the fresh password
-            vlcRefused = true
-            failures = UNREACHABLE_AFTER
-            unreachable = true
-        } catch (e: Exception) {
-            // A failure of a poll against a PC that has since been replaced says nothing about the new pairing: drop it.
-            if (!samePollPc(pollSnap)) return
-            // The PC answering its helper but not VLC means VLC simply isn't open. Asked of the POLLED endpoint, before the guarded block below.
-            val pingEp = pollSnap.endpoint
-            val closed = failures + 1 >= UNREACHABLE_AFTER && pingEp.token.isNotBlank() &&
-                withContext(Dispatchers.IO) {
-                    HelperClient.ping(pingEp.host, pingEp.port, pingEp.token) ||
-                        HelperClient.ping(pingEp.host, pingEp.port, pingEp.token)
+            if (!samePollPc(pollSnap) || store.selectedSource != Source.VLC || vlcSourceEpoch != pollSourceEpoch ||
+                store.pairingGeneration != pollGeneration) return
+            val (didCommit, ownsOutcome, generation) = withContext(Dispatchers.IO) {
+                val heal = VlcAuthRepair.tryHealWithEvidence(store, expectedToken = pollRecord.token,
+                    expectedRecord = pollRecord.encode(), expectedPassword = pollSnap.vlcPassword)
+                SecurePairSave.underWriteLock {
+                    val current = (store.helperPairing() as? PairedCredential.State.Secure)?.credential
+                    val snap = store.helperVlcSnapshot()
+                    Triple(heal.committed, !store.secureStoreBroken && VlcAuthRepair.postHealOwnershipOk(
+                        pollRecord.encode(), pollSnap.vlcPassword, heal.ownWrite, current?.encode(), snap.vlcPassword,
+                    ), store.pairingGeneration)
                 }
-            // From here to the end: one non-suspending Main block. Guard first, then every write.
-            if (!samePollPc(pollSnap)) return
+            }
+            if (!ownsOutcome || store.selectedSource != Source.VLC || vlcSourceEpoch != pollSourceEpoch) return
+            store.runIfPairingCurrent(generation) {
+                lastConnectedAt = 0L
+                if (didCommit) vlcRefused = false
+                else {
+                    vlcRefused = true
+                    failures = UNREACHABLE_AFTER
+                    unreachable = true
+                }
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // A late failure or follow-up must not change the new pairing or source's UI.
+            fun pollCurrent() = store.selectedSource == Source.VLC && vlcSourceEpoch == pollSourceEpoch &&
+                store.pairingGeneration == pollGeneration && samePollPc(pollSnap)
+            if (!pollCurrent()) return
+            val closed = failures + 1 >= UNREACHABLE_AFTER &&
+                withContext(Dispatchers.IO) { heldHelperAnswers(pollRecord) }
+            if (!pollCurrent()) return
             lastConnectedAt = 0L
             failures++
             if (failures >= UNREACHABLE_AFTER) {
@@ -582,6 +624,7 @@ class RemoteState(
     private var localVolumeAt = 0L
     /** Same 1.5s trust window for mute taps (teardown C13). */
     private var localMuteAt = 0L
+    private var muteGrace = HelperMuteGrace()
 
     // One ordered queue for playback/volume commands: rapid volume taps and the phone's
     // volume keys land in tap order instead of racing each other in parallel coroutines.
@@ -745,7 +788,10 @@ class RemoteState(
             // Windows system volume via the helper.
             val base = win
             val wasMuted = muted
-            if (wasMuted) muted = false
+            if (wasMuted) {
+                muteGrace = HelperMuteGrace.request(false, store.pairingGeneration, android.os.SystemClock.elapsedRealtime())
+                muted = false
+            }
             val next = (base + if (up) 5 else -5).coerceIn(0, 100)
             winVolume = next
             localVolumeAt = System.currentTimeMillis()
@@ -787,7 +833,7 @@ class RemoteState(
         if (winVolume != null) {
             val next = !muted
             muted = next
-            localMuteAt = System.currentTimeMillis()
+            muteGrace = HelperMuteGrace.request(next, store.pairingGeneration, android.os.SystemClock.elapsedRealtime())
             fire("mute") { snap -> snap.withHelper { h, p, t -> HelperClient.volumeMute(h, p, t, next) } }
             return
         }
@@ -811,9 +857,7 @@ class RemoteState(
     val subtitleFileError get() = subtitleMutationError ?: subtitleListError
     private var confirmedSubtitleMedia: String? = null
     private val subtitleJournal = SubtitleJournal(app)
-    private val subtitleWarningKey: String get() = java.security.MessageDigest.getInstance("SHA-256")
-        .digest(("subtitle-v1:" + store.helperToken).toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+    private val subtitleWarningKey: String get() = subtitleWarningKeyFor(store.helperToken)
     var subtitleOutcomeUnknown by mutableStateOf(false); private set
     private var uncertainFolderMedia: String? = null
     private var uncertainSubtitleMedia: Set<String> = emptySet()
@@ -828,22 +872,20 @@ class RemoteState(
     }
     private fun applySubtitleWarnings(key:String,current:String?,result:Pair<List<SubtitleJournal.Entry>,Boolean>): Boolean {
         if(key!=subtitleWarningKey || current!=confirmedSubtitleMedia)return false
-        val records=result.first
-        val relevant=records.filter{current.isNullOrEmpty() || it.media.isEmpty() || it.media==current || it.phase=="pending"}
-        val wasUnknown=subtitleOutcomeUnknown
-        subtitleOutcomeUnknown=result.second || relevant.isNotEmpty()
-        uncertainSubtitleMedia=relevant.map{it.media}.toSet()
-        uncertainFolderMedia=relevant.firstOrNull{it.media==current}?.media ?: relevant.firstOrNull()?.media
-        if(result.second)subtitleMutationError="Subtitle safety history couldn't be read. New file loads are paused because their previous outcome cannot be established. Existing controls remain best-effort."
-        else if(subtitleOutcomeUnknown)subtitleMutationError="Couldn't confirm the previous subtitle change. Existing controls are still available."
-        else if(wasUnknown)subtitleMutationError=null
+        val summary = subtitleWarningSummary(current, result.first, result.second)
+        val wasUnknown = subtitleOutcomeUnknown
+        subtitleOutcomeUnknown = summary.unknown
+        uncertainSubtitleMedia = summary.media
+        uncertainFolderMedia = summary.folderMedia
+        if (summary.message != null) subtitleMutationError = summary.message
+        else if (wasUnknown) subtitleMutationError = null
         return true
     }
     private fun reconcileSubtitleWarnings() {
         val key=subtitleWarningKey
         if(loadedWarningKey!=key){
             loadedWarningKey=key;confirmedSubtitleMedia=null;pickedSubtitle=null;pickedSubtitleFile=null
-            subtitleFolder=null;subtitleRequest++;subtitleListRequest++;warningGeneration++
+            subtitleFolder=null;subtitleFolderGen=null;subtitleRequest++;subtitleListRequest++;warningGeneration++
             subtitleListLoading=false;subtitleMutationLoading=false;subtitleMutationError=null
             subtitleOutcomeUnknown=false;uncertainFolderMedia=null;uncertainSubtitleMedia=emptySet()
         }
@@ -870,7 +912,10 @@ class RemoteState(
     var pickedSubtitleFile by mutableStateOf<String?>(null); private set
     @Volatile private var subtitleRequest = 0
     private var subtitleListRequest = 0
-    private var subtitleListInFlight = false
+    @Volatile internal var vlcSourceEpoch = 0L
+        private set
+    private var subtitleFolderGen: Long? = null
+    private val subtitleListFlight = VlcSubtitleFlight()
     init { reconcileSubtitleWarnings() }
 
     internal fun debugSubtitlePreview() {
@@ -880,6 +925,8 @@ class RemoteState(
         subtitleFolder = HelperClient.SubtitleFolder("demo", listOf(
             HelperClient.SubtitleFile("demo-en", "Movie.en.srt"),
             HelperClient.SubtitleFile("demo-es", "Movie.es.srt")), false)
+        statusGen = -1L
+        subtitleFolderGen = -1L
         pickedSubtitleFile = "demo-en"
     }
     /** Screenshot-rig only: seeds the leftover list message a prior unavailable/
@@ -893,59 +940,57 @@ class RemoteState(
         if (store.selectedSource != Source.VLC) return
         reconcileSubtitleWarnings()
         if (BuildConfig.DEBUG && subtitleFolder?.mediaId == "demo") return
-        if (subtitleListInFlight) return
-        subtitleListInFlight = true
+        val flight = subtitleListFlight.begin() ?: return
         val request = ++subtitleListRequest
         val mutationAtStart = subtitleRequest
+        val generation = store.pairingGeneration
         if (!quiet) { subtitleListLoading = true; subtitleListError = null }
-        val ep = store.helperEndpoint(); val host = ep.host; val port = ep.port; val token = ep.token
-        scope.launch {
+        // Start on the UI caller until the first suspension so even immediate cancellation
+        // enters the ownership cleanup. Never let an older flight clear a newer one.
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             try {
-                val folder = withContext(Dispatchers.IO) { HelperClient.subtitleFiles(host, port, token) }
-                if (request == subtitleListRequest && mutationAtStart == subtitleRequest) {
-                    if (!folder.unavailable && folder.mediaId.isNotEmpty() && confirmedSubtitleMedia != folder.mediaId) { pickedSubtitleFile = null; pickedSubtitle = null }
-                    if (!folder.unavailable && folder.mediaId.isNotEmpty()) {
-                        confirmedSubtitleMedia = folder.mediaId
-                        reconcileSubtitleWarnings()
-                    }
-                    subtitleFolder = folder
-                    subtitleListError = null
-                    if (folder.unavailable) subtitleListError = "Can't check subtitle files right now."
-                    else if (folder.truncated) subtitleListError = "This folder is large. Only some subtitle files are shown."
+                val result = withContext(Dispatchers.IO) {
+                    val target = store.folderPickerRecord()?.takeIf { it.second == generation }?.first
+                    readVlcSubtitleFolder(target)
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e
-            } catch (e: Exception) {
-                if (request == subtitleListRequest && mutationAtStart == subtitleRequest) {
-                    // No connection to the PC (or an older PC app without folder
-                    // subtitles): folder entries simply stay hidden, exactly like
-                    // before the feature existed. No error line, no Retry. A leftover
-                    // message from an earlier unavailable/truncated result is stale
-                    // content and must go too, or it would render an error/Retry the
-                    // current failure did not produce.
-                    subtitleFolder = null
-                    // Quiet only when the PC is gone (raw socket failure), too old
-                    // (MissingRoute), or unpaired (BadToken - the main screen owns
-                    // that notice). An ANSWERING helper whose check failed keeps an
-                    // honest message + Retry, same wording as its unavailable answer.
-                    subtitleListError = when (e) {
-                        is HelperClient.MissingRoute, is HelperClient.BadToken, is java.io.IOException -> null
-                        else -> "Can't check subtitle files right now."
-                    }
+                if (!subtitleListFlight.owns(flight) || request != subtitleListRequest ||
+                    mutationAtStart != subtitleRequest || generation != store.pairingGeneration ||
+                    store.selectedSource != Source.VLC) return@launch
+                val folder = result.folder
+                if (folder != null && !folder.unavailable && folder.mediaId.isNotEmpty()) {
+                    if (confirmedSubtitleMedia != folder.mediaId) { pickedSubtitleFile = null; pickedSubtitle = null }
+                    confirmedSubtitleMedia = folder.mediaId
+                    reconcileSubtitleWarnings()
                 }
-            } finally { subtitleListInFlight = false; if (request == subtitleListRequest) subtitleListLoading = false }
+                subtitleFolder = folder
+                subtitleFolderGen = if (folder == null) null else generation
+                subtitleListError = result.error
+            } finally {
+                if (subtitleListFlight.finish(flight) && request == subtitleListRequest) subtitleListLoading = false
+            }
         }
     }
     fun loadSubtitleFile(file: HelperClient.SubtitleFile) {
         if (store.selectedSource != Source.VLC) return
         reconcileSubtitleWarnings()
         val folder = subtitleFolder ?: return
+        // The file names an entry in the DISPLAYED listing, so the binding generation is
+        // the listing's ORIGIN, never a fresh tap capture: an off-Main writer landing
+        // between the check and a fresh capture would stamp this old-listing item with
+        // the NEW pairing's generation (the MoviesScreen listingGen rule). Null origin =
+        // no PC provenance: fail closed. The -1L demo sentinel and a live origin pass.
+        val tapGen = subtitleTapGeneration(subtitleFolderGen, store.pairingGeneration)
+        if (tapGen == null) {
+            subtitleMutationError = "This subtitle list is out of date. Tap Retry to refresh it."
+            return
+        }
         if (folder.mediaId in uncertainSubtitleMedia || "" in uncertainSubtitleMedia) {
             subtitleMutationError = "Couldn't confirm the file load. Existing subtitle controls are still available."
             return
         }
         val request = ++subtitleRequest
-        val ep = store.helperEndpoint(); val host = ep.host; val port = ep.port; val token = ep.token
-        val warningKey = subtitleWarningKey
+        val sourceEpoch = vlcSourceEpoch
+        fun isCurrent() = store.selectedSource == Source.VLC && vlcSourceEpoch == sourceEpoch && store.pairingGeneration == tapGen
         subtitleMutationError = null
         subtitleMutationLoading = true
         // Same ordered command lane as Off/loaded-track selection. A later Off cannot
@@ -953,21 +998,28 @@ class RemoteState(
         cmds.trySend(Cmd("sub", System.currentTimeMillis(), request) {
             var journalId: String? = null
             try {
-                if (warningKey != subtitleWarningKey || store.selectedSource != Source.VLC) throw HelperClient.SubtitleRejected("pairing changed")
+                // Capture on IO and bind every stage, including the fallback, to this record.
+                val record = store.folderPickerRecord()?.takeIf { it.second == tapGen }?.first
+                    ?: throw HelperClient.SubtitleRejected("pairing changed")
+                if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
+                val host = record.host; val port = record.port; val token = record.token
+                val warningKey = subtitleWarningKeyFor(token)
                 journalId = beginSubtitleMutation(folder.mediaId,warningKey,true)
-                val loaded = HelperClient.loadSubtitle(host, port, token, folder.mediaId, file.id)
+                if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
+                val loaded = HelperClient.loadSubtitle(host, port, token, folder.mediaId, file.id, record)
                 finishSubtitleMutation(journalId,false)
-                val refreshed = if (loaded) try { HelperClient.subtitleFiles(host, port, token) } catch (_: Exception) { null } else null
+                val refreshed = if (loaded && isCurrent()) try { HelperClient.subtitleFiles(host, port, token, record) } catch (_: Exception) { null } else null
                 scope.launch {
-                    if (request == subtitleRequest && host == store.host && token == store.helperToken) {
+                    if (request == subtitleRequest && isCurrent()) {
                         val current=confirmedSubtitleMedia
                         val result=readSubtitleWarnings(warningKey,current)
-                        if(request!=subtitleRequest || warningKey!=subtitleWarningKey)return@launch
+                        if(request!=subtitleRequest || !isCurrent())return@launch
                         if(!applySubtitleWarnings(warningKey,current,result))return@launch
                         if (loaded) {
                             pickedSubtitle = null
                             pickedSubtitleFile = if (refreshed?.mediaId == folder.mediaId) file.id else null
                             subtitleFolder = refreshed
+                            subtitleFolderGen = if (refreshed == null) null else tapGen
                             if (refreshed == null || refreshed.unavailable) subtitleMutationError = "Subtitle loaded. Couldn't refresh the list. Tap Retry."
                         } else subtitleMutationError = "Screen woken. Tap the subtitle again to load it."
                         subtitleMutationLoading = false
@@ -975,7 +1027,7 @@ class RemoteState(
                 }
             } catch (_: HelperClient.SubtitleRejected) {
                 finishSubtitleMutation(journalId,false)
-                scope.launch { if (warningKey == subtitleWarningKey && request == subtitleRequest) {
+                scope.launch { if (isCurrent() && request == subtitleRequest) {
                     subtitleMutationError = "That subtitle selection changed. Refresh the list and try again."
                     subtitleMutationLoading = false
                 } }
@@ -984,13 +1036,13 @@ class RemoteState(
                 scope.launch {
                     // A newer intent can hide an old success, but cannot erase an
                     // uncertain mutation that may already have reached VLC.
-                    if (warningKey == subtitleWarningKey && (confirmedSubtitleMedia == null || confirmedSubtitleMedia == folder.mediaId)) {
+                    if (isCurrent() && (confirmedSubtitleMedia == null || confirmedSubtitleMedia == folder.mediaId)) {
                         subtitleOutcomeUnknown = true
                         uncertainFolderMedia = folder.mediaId
                         uncertainSubtitleMedia = uncertainSubtitleMedia + folder.mediaId
                         subtitleMutationError = "Couldn't confirm the file load. Existing subtitle controls are still available."
                     }
-                    if (warningKey == subtitleWarningKey && request == subtitleRequest) subtitleMutationLoading = false
+                    if (isCurrent() && request == subtitleRequest) subtitleMutationLoading = false
                 }
             }
         })
@@ -1006,9 +1058,19 @@ class RemoteState(
         subtitleRequest++
         subtitleMutationLoading = false
         val request = subtitleRequest
-        val snap = store.helperVlcSnapshot(); val ep = snap.endpoint; val host = ep.host; val port = ep.port; val token = ep.token
-        val warningKey = subtitleWarningKey
-        val vlcPort = snap.vlcPort; val password = snap.vlcPassword
+        // A TRACK choice names a row of the DISPLAYED status track list, so its binding
+        // generation is the status's ORIGIN (same rule as the folder listing above).
+        // Off (-1) is not listing-derived and keeps a live capture. Null origin = no
+        // provenance: fail closed. The -1L demo sentinel and a live origin pass.
+        val tapGen = subtitleTapGeneration(if (trackId == -1) -1L else statusGen, store.pairingGeneration)
+        if (tapGen == null) {
+            // The sheet's Retry refreshes the FOLDER list, not the track status (tracks
+            // come from the poll) - so no Retry promise here, just an honest retry-later.
+            subtitleMutationError = "This subtitle list is out of date. Try again in a moment."
+            return
+        }
+        val sourceEpoch = vlcSourceEpoch
+        fun isCurrent() = store.selectedSource == Source.VLC && vlcSourceEpoch == sourceEpoch && store.pairingGeneration == tapGen
         val mediaId = confirmedSubtitleMedia
         if (!subtitleOutcomeUnknown) subtitleMutationError = null
         subtitleMutationLoading = true
@@ -1017,34 +1079,42 @@ class RemoteState(
             var dispatched = false
             var dispatchedMedia: String? = null
             try {
-                if (warningKey != subtitleWarningKey) throw HelperClient.SubtitleRejected("pairing changed")
-                val currentMedia = try { HelperClient.subtitleMedia(host,port,token) } catch (_: HelperClient.MissingRoute) { null }
+                // Capture on IO and bind every stage, including the fallback, to this record.
+                val record = store.folderPickerRecord()?.takeIf { it.second == tapGen }?.first
+                    ?: throw HelperClient.SubtitleRejected("pairing changed")
+                if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
+                val host = record.host; val port = record.port; val token = record.token
+                val warningKey = subtitleWarningKeyFor(token)
+                val currentMedia = try { HelperClient.subtitleMedia(host, port, token, record) } catch (_: HelperClient.MissingRoute) { null }
                 if (trackId != -1 && mediaId != null && currentMedia != null && mediaId != currentMedia) throw HelperClient.SubtitleRejected("movie changed")
-                dispatchedMedia = currentMedia ?: confirmedSubtitleMedia
+                dispatchedMedia = currentMedia ?: mediaId
                 try { journalId = beginSubtitleMutation(dispatchedMedia,warningKey) }
                 catch (_: HelperClient.SubtitleRejected) {
                     // Existing track controls remain usable when history storage is
                     // unavailable, but cannot claim a confirmed durable outcome.
                     subtitleJournal.markDegraded(warningKey)
-                    scope.launch { if(warningKey==subtitleWarningKey){
+                    scope.launch { if(isCurrent()){
                         subtitleOutcomeUnknown=true
                         subtitleMutationError="Subtitle history couldn't be saved. Existing controls are best-effort; the selected state is unconfirmed."
                     } }
                 }
+                if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
                 dispatched = true
-                if (currentMedia == null || !HelperClient.selectSubtitle(host, port, token, trackId, currentMedia)) {
-                    if (HelperClient.screenIsDark(host, port, token)) {
-                        HelperClient.wakeDisplay(host, port, token)
+                if (currentMedia == null || !HelperClient.selectSubtitle(host, port, token, trackId, currentMedia, record)) {
+                    if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
+                    if (HelperClient.screenIsDark(host, port, token, record)) {
+                        if (isCurrent()) HelperClient.wakeDisplay(host, port, token, record)
                         throw HelperClient.SubtitleRejected("wake only")
                     }
-                    Vlc.setSubtitleTrack(host, vlcPort, password, trackId)
+                    if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
+                    Vlc.setSubtitleTrackHeld(record, trackId)
                 }
                 finishSubtitleMutation(journalId,false)
                 scope.launch {
-                    if (warningKey == subtitleWarningKey && request == subtitleRequest) {
+                    if (isCurrent() && request == subtitleRequest) {
                         val current=confirmedSubtitleMedia
                         val result=readSubtitleWarnings(warningKey,current)
-                        if(request!=subtitleRequest || warningKey!=subtitleWarningKey)return@launch
+                        if(request!=subtitleRequest || !isCurrent())return@launch
                         if(!applySubtitleWarnings(warningKey,current,result))return@launch
                         pickedSubtitleFile=null;if(!subtitleOutcomeUnknown)pickedSubtitle=trackId
                         subtitleMutationLoading=false
@@ -1052,21 +1122,21 @@ class RemoteState(
                 }
             } catch (_: HelperClient.SubtitleRejected) {
                 finishSubtitleMutation(journalId,false)
-                scope.launch { if (warningKey == subtitleWarningKey && request == subtitleRequest) {
+                scope.launch { if (isCurrent() && request == subtitleRequest) {
                     subtitleMutationError = "The movie or subtitle selection changed. Try again."
                     subtitleMutationLoading = false
                 } }
             } catch (_: Exception) {
                 if (dispatched) finishSubtitleMutation(journalId,true)
                 scope.launch {
-                    if (warningKey == subtitleWarningKey && dispatched && (mediaId == null || confirmedSubtitleMedia == null || confirmedSubtitleMedia == mediaId)) {
+                    if (isCurrent() && dispatched && (mediaId == null || confirmedSubtitleMedia == null || confirmedSubtitleMedia == mediaId)) {
                         subtitleOutcomeUnknown = true
                         uncertainFolderMedia = dispatchedMedia
                         uncertainSubtitleMedia = uncertainSubtitleMedia + dispatchedMedia.orEmpty()
                         subtitleMutationError = "Couldn't confirm the subtitle change. You can try the existing controls again."
                     }
-                    if (warningKey == subtitleWarningKey && !dispatched && request == subtitleRequest) subtitleMutationError = "Can't reach the PC to change subtitles. Try again."
-                    if (warningKey == subtitleWarningKey && request == subtitleRequest) subtitleMutationLoading = false
+                    if (isCurrent() && !dispatched && request == subtitleRequest) subtitleMutationError = "Can't reach the PC to change subtitles. Try again."
+                    if (isCurrent() && request == subtitleRequest) subtitleMutationLoading = false
                 }
             }
         })

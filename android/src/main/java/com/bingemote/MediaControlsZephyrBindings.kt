@@ -1,11 +1,13 @@
 package com.bingemote
 
 import com.zephyr.remote.StreamService
+import com.zephyr.remote.StreamTls
 
 /** App bindings for the shared notification lifecycle. */
 internal object MediaControlsStream {
     const val notificationId = StreamService.NOTIF_ID
     val active get() = StreamService.serving
+    fun identityPin() = StreamTls.pinHex()
     fun attached() = StreamService.controlsAttached()
     fun detached() = StreamService.controlsDetached()
 }

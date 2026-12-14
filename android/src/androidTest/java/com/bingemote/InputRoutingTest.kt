@@ -64,7 +64,7 @@ class InputRoutingTest {
         store.selectedSource = Source.ZEPHYR
         ZephyrTestSeed.clear(store)
         try {
-            InputRouter.button(remote, "left", true)
+            InputRouter.button(remote, remote.mouseButtonOwners.epoch(), "left", true, InputRouter.buttonTap(store))
             fail("unpaired Zephyr selection must not send anywhere")
         } catch (e: java.io.IOException) {
             assertTrue(e.message!!.contains("isn't paired"))
