@@ -31,7 +31,19 @@ case "$job" in
   *)   echo "REFUSED: unknown job '$job'"; exit 1 ;;
 esac
 tag_ok=no;  [ -n "$tag" ] && printf '%s' "$tag" | grep -Eq "$re" && tag_ok=yes
-notes_ok=no; [ -s "$notes" ] && notes_ok=yes
+# Notes validity comes from the single shared validator (existence + scope), so the
+# guard and publish-readiness can never disagree. Scope is checkable only with a
+# well-formed tag; with a bad tag, existence alone is reported and the tag refuses below.
+notes_ok=no
+if [ "$tag_ok" = yes ]; then
+  if notes_msg=$("$(dirname "$0")/notes-scope-check.sh" "$tag" "$notes" 2>&1); then
+    notes_ok=yes
+  else
+    notes_refuse="$notes_msg"
+  fi
+elif [ -s "$notes" ]; then
+  notes_ok=yes
+fi
 # Tag state on the remote, three-way and fail-closed: only rc=0 with NO matching ref is a
 # definitive absence (free); a ref at THIS run's checked-out commit is a same-SHA retry
 # (retry: allowed, nothing is deleted or overwritten); any other lookup result refuses.
@@ -57,7 +69,7 @@ if [ "$gate" != "success" ]; then echo "REFUSED: zsync gate did not succeed ($ga
 if [ "$mode" != "release" ]; then echo "REFUSED: not a release dispatch (mode=$mode)"; fail=1; fi
 if [ "$target" != "$job" ]; then echo "REFUSED: target '$target' does not match job '$job'"; fail=1; fi
 if [ "$tag_ok" != "yes" ]; then echo "REFUSED: tag is not valid $job release-tag syntax"; fail=1; fi
-if [ "$notes_ok" != "yes" ]; then echo "REFUSED: $notes missing or empty at this ref - add the notes for this version before releasing"; fail=1; fi
+if [ "$notes_ok" != "yes" ]; then echo "REFUSED: ${notes_refuse:-$notes missing or empty at this ref - add the notes for this version before releasing}"; fail=1; fi
 if [ "$tag_state" = "taken" ]; then echo "REFUSED: tag already exists on the remote at a DIFFERENT commit - refusing to bind a release to a pre-existing ref"; fail=1; fi
 if [ "$tag_state" = "unknown" ]; then echo "REFUSED: tag state on the remote is unverified - failing closed"; fail=1; fi
 if [ "$job" = app ] && [ "$instr" != success ]; then echo "REFUSED: the instrumented phone suite is not green on this ref (instrumented=$instr)"; fail=1; fi

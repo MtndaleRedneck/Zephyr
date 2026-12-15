@@ -77,7 +77,11 @@ jobs:
             pc)  printf '%s' "$tag" | grep -Eq '^vlc-remote-v[0-9]+\.[0-9]+\.[0-9]+$' && tag_ok=yes ;;
           esac
           notes="release-notes-$target.md"
-          notes_ok=no; [ -s "$notes" ] && notes_ok=yes
+          # Same validator as publish-guard.sh (existence + scope): the two can never disagree.
+          notes_ok=no
+          if [ "$tag_ok" = yes ]; then
+            if notes_msg=$(bash tools/zsync/notes-scope-check.sh "$tag" "$notes" 2>&1); then notes_ok=yes; else echo "readiness notes check: $notes_msg"; fi
+          elif [ -s "$notes" ]; then notes_ok=yes; fi
           tag_state=unknown
           if [ "$tag_ok" = yes ]; then
             trc=0; tout=$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null) || trc=$?
