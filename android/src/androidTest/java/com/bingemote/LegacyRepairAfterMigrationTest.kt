@@ -29,12 +29,19 @@ class LegacyRepairAfterMigrationTest {
         ctx.getSharedPreferences("secrets", Context.MODE_PRIVATE).edit().clear().commit()
         ZephyrTestSeed.cleanup(ctx)
         val helperPaths = java.util.Collections.synchronizedList(ArrayList<String>())
+        var vlcPort = -1 // set once the fake VLC is up; the relay branch below forwards there
         val helper = TlsFakePlayer.server()
         helper.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 helperPaths.add(request.path ?: "")
-                return if (request.path == "/vlc/setup-status") MockResponse().setResponseCode(200).setBody("{\"configured\":true,\"pending\":false}")
-                else MockResponse().setResponseCode(404).setBody("{}")
+                if (request.path == "/vlc/setup-status") return MockResponse().setResponseCode(200).setBody("{\"configured\":true,\"pending\":false}")
+                // The setup check's probe is relay-bound since the ownership redesign: forward to the
+                // fake VLC exactly like the real helper's loopback relay, so its password check is exercised.
+                if (request.path == "/vlc/relay") {
+                    val (code, body) = VlcRelayForward.forward(vlcPort, "legacy-vlc-password", request.body.readUtf8())
+                    return MockResponse().setResponseCode(code).setBody(body)
+                }
+                return MockResponse().setResponseCode(404).setBody("{}")
             }
         }
         val vlc = MockWebServer()
@@ -45,6 +52,7 @@ class LegacyRepairAfterMigrationTest {
                 else MockResponse().setResponseCode(401).setBody("{}")
         }
         vlc.start()
+        vlcPort = vlc.port
         try {
             val store = Store(ctx)
             store.pcName = "Legacy PC"; store.host = "127.0.0.1"; store.helperPort = helper.port; store.vlcPort = vlc.port
