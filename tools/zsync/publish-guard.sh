@@ -10,7 +10,9 @@
 #      (app: zephyr-android-vX.Y.Z, pc: vlc-remote-vX.Y.Z; nothing else, no extra characters),
 #   5. the platform's release-notes file exists at the checked-out ref,
 #   6. the tag is definitively absent on the remote (free) or already points at this exact
-#      commit (same-SHA retry; nothing is deleted or overwritten).
+#      commit (same-SHA retry; nothing is deleted or overwritten),
+#   7. (app only) the instrumented phone suite passed on this exact ref
+#      (INSTRUMENTED_RESULT=success; the pc lane does not ship the phone app and skips it).
 # Release tags are lightweight by contract: the workflow creates them with plain git tag,
 # and an annotated tag is refused by design - its tag-object SHA never equals the commit,
 # so it reads as taken. Same-SHA recovery covers lightweight tags only.
@@ -21,6 +23,7 @@ gate="${GATE_RESULT:-missing}"
 mode="${MODE:-missing}"
 target="${TARGET:-missing}"
 tag="${TAG:-}"
+instr="${INSTRUMENTED_RESULT:-missing}"
 remote="${TAG_REMOTE:-origin}"
 case "$job" in
   app) re='^zephyr-android-v[0-9]+\.[0-9]+\.[0-9]+$'; notes='release-notes-app.md' ;;
@@ -57,5 +60,6 @@ if [ "$tag_ok" != "yes" ]; then echo "REFUSED: tag is not valid $job release-tag
 if [ "$notes_ok" != "yes" ]; then echo "REFUSED: $notes missing or empty at this ref - add the notes for this version before releasing"; fail=1; fi
 if [ "$tag_state" = "taken" ]; then echo "REFUSED: tag already exists on the remote at a DIFFERENT commit - refusing to bind a release to a pre-existing ref"; fail=1; fi
 if [ "$tag_state" = "unknown" ]; then echo "REFUSED: tag state on the remote is unverified - failing closed"; fail=1; fi
+if [ "$job" = app ] && [ "$instr" != success ]; then echo "REFUSED: the instrumented phone suite is not green on this ref (instrumented=$instr)"; fail=1; fi
 if [ "$fail" != "0" ]; then exit 1; fi
 echo "publish guard: all conditions hold; publication may proceed"

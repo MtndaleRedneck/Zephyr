@@ -48,8 +48,9 @@ class SubtitleClientTest {
                     val len = headers.firstOrNull { it.startsWith("Content-Length:", true) }?.substringAfter(':')?.trim()?.toInt() ?: 0
                     val body = CharArray(len); var n = 0
                     while (n < len) { val k = reader.read(body, n, len-n); if (k < 0) break; n += k }
-                    requests.add(line + "\n" + headers.joinToString("\n") + "\n" + String(body))
-                    val json = if (failLoadOnly && line.contains("/subtitles/load")) """{"unknown":true,"error":"uncertain"}""" else if (unavailableList && line.contains("/subtitles/list")) """{"mediaId":"opaque-movie","files":[],"unavailable":true}""" else if (emptyMedia && line.contains("/subtitles/list")) """{"mediaId":"","files":[]}""" else if (errorCode > 0) """{"error":"fixture rejection","unknown":$unknown}""" else if (line.contains("/subtitles/list")) """{"mediaId":"opaque-movie","files":[{"id":"opaque-file","name":"Movie.en.srt","trackIds":[]}]}""" else if (line.contains("/subtitles/media")) """{"mediaId":"opaque-movie"}""" else """{"ok":true}"""
+                    val bodyText = String(body, 0, n)
+                    requests.add(line + "\n" + headers.joinToString("\n") + "\n" + bodyText)
+                    val json = if (failLoadOnly && line.contains("/subtitles/load")) """{"unknown":true,"error":"uncertain"}""" else if (unavailableList && line.contains("/subtitles/list")) """{"mediaId":"opaque-movie","files":[],"unavailable":true}""" else if (emptyMedia && line.contains("/subtitles/list")) """{"mediaId":"","files":[]}""" else if (errorCode > 0) """{"error":"fixture rejection","unknown":$unknown}""" else if (line.contains("/subtitles/list")) """{"mediaId":"opaque-movie","files":[{"id":"opaque-file","name":"Movie.en.srt","trackIds":[]}]}""" else if (line.contains("/subtitles/media")) """{"mediaId":"opaque-movie"}""" else if (line.contains("/vlc/relay") && bodyText.contains("playlist.json")) """{"uri":"${HapticTickTest.StatusStub.STUB_ITEM_URI}","itemId":${HapticTickTest.StatusStub.STUB_ITEM_ID},"tapStamp":"${HapticTickTest.StatusStub.STUB_TAP_STAMP}"}""" else if (line.contains("/vlc/relay")) """{"time":30,"length":3600,"volume":128,"state":"playing","currentplid":${HapticTickTest.StatusStub.STUB_ITEM_ID},"information":{"category":{"meta":{"filename":"demo.mkv"}}}}""" else """{"ok":true}"""
                     val code = if (failLoadOnly && line.contains("/subtitles/load")) "503 Fixture" else if (oldPc) "404 Not Found" else if (errorCode > 0) "$errorCode Fixture" else "200 OK"
                     if (delayMs > 0) Thread.sleep(delayMs)
                     val bytes = if (responseBytes > 0) ByteArray(responseBytes) { 32 } else json.toByteArray()
@@ -224,6 +225,7 @@ class SubtitleClientTest {
                 val remote=RemoteState(ctx,store,scope)
                 withContext(Dispatchers.Main){remote.refreshSubtitleFiles()}
                 awaitCondition(){remote.subtitleFolder!=null}
+                withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=2800
                 withContext(Dispatchers.Main){remote.pickSubtitle(1)}
                 awaitCondition(){stub.requests.any{it.startsWith("POST /subtitles/select")}}
@@ -261,6 +263,7 @@ class SubtitleClientTest {
             try {
                 val remote=RemoteState(ctx,store,scope)
                 withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(300)
+                withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=700;stub.failLoadOnly=true
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}
                 delay(200)
@@ -296,6 +299,7 @@ class SubtitleClientTest {
             try{
                 val remote=RemoteState(ctx,store,scope)
                 withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(300)
+                withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=2500
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}
                 delay(300)

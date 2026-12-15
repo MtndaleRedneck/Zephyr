@@ -187,12 +187,13 @@ function Invoke-HelperGet($path, $token, [int]$timeoutSec = 10) {
 # answers {"ok":true,"woke":true} BEFORE it parses the request, so no VLC is launched and a repeat cannot
 # duplicate a launch. The phone's behavior is to tap again. Play-Movie does the same, bounded: it re-sends only
 # when the answer is woke:true, between taps it watches /screen-state for dark:false for a bounded time, and it
-# stops after 5 taps (the last one only after the final watch) or the 55 s watch deadline. If the last answer is still woke:true it THROWS that the display never reported On (no later VLC assert has to explain it). Worst case: the 55 s watch deadline plus one in-flight 10 s play request and one 3 s state read, about 70 s.
+# stops after 5 taps (the last one only after the final watch) or the 55 s watch deadline. If the last answer is still woke:true it THROWS that the display never reported On (no later VLC assert has to explain it). Worst case: the 55 s watch deadline plus one in-flight 20 s play request and one 3 s state read, about 80 s. The 20 s request budget leaves room for a cold launch
+# inside the helper's bounded lane plus the launch/write exclusion a background password rotation can hold; the play answer itself stays the helper's own verdict.
 function Play-Movie([string]$body, $token, [string]$what) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $r = $null; $dark = 'not read'
     foreach ($attempt in 1..5) {
-        $r = Invoke-Helper '/movies/play' $body $token
+        $r = Invoke-Helper '/movies/play' $body $token 20
         if ($r.body -notmatch '"woke"\s*:\s*true') { if ($attempt -gt 1) { Write-Host "play ($what) launched on tap $attempt after $([int]$sw.Elapsed.TotalSeconds)s" }; return $r }
         if ($attempt -eq 5) { break }
         $dark = 'unreadable'
@@ -660,14 +661,40 @@ try {
     Assert ($r.code -eq 400) "play outside the folder is refused (got $($r.code); body: $(Safe-Body $r.body))"
     Assert ($r.body -match '"error"\s*:\s*"not found"') "the outside-folder play is denied by the path jail (body: $(Safe-Body $r.body))"
     Assert (-not (Get-Process vlc -ErrorAction SilentlyContinue)) "the outside-folder play launched nothing"
-    $r = Play-Movie '{"path":"clip.mkv"}' $token 'first play'
+    # The play route only answers 200 after VLC itself reports the item playing (verified
+    # playback, never a bare dispatch), so the launch test needs a REAL playable file; the
+    # 5-byte 'fake' clip.mkv stays for the list/jail/ask cases, which never need playback.
+    & ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=duration=30:size=320x240:rate=5 -c:v mpeg4 -y (Join-Path $movies 'real.mkv')
+    if ($LASTEXITCODE -ne 0) { throw "ffmpeg could not make the real clip" }
+    # Cold-start proof: no VLC process AND no listener on VLC's web port immediately before the
+    # POST, so a 200 can only come from a launch this request caused.
+    Assert (-not (Get-Process vlc -ErrorAction SilentlyContinue)) "first play starts cold: no VLC process"
+    $vlcListening = $false
+    try { $probe = New-Object Net.Sockets.TcpClient; $probe.Connect('127.0.0.1', 8080); $vlcListening = $true; $probe.Close() } catch { }
+    Assert (-not $vlcListening) "first play starts cold: nothing answers on VLC's web port"
+    $r = Play-Movie '{"path":"real.mkv"}' $token 'first play'
     Assert ($r.code -eq 200) "play starts VLC: $(Safe-Body $r.body)"
+    Assert ($r.body -match '"ok"\s*:\s*true' -and $r.body -notmatch '"ask"') "the first play's 200 is a playback answer, not a resume prompt"
     $vlcUp = $false
     foreach ($i in 1..20) {
         if (Get-Process vlc -ErrorAction SilentlyContinue) { $vlcUp = $true; break }
         Start-Sleep -Milliseconds 500
     }
     Assert $vlcUp "VLC is running after play"
+    # The playing item is exactly the clip this test made: VLC's own web interface says so.
+    # The password comes from vlcrc - what the RUNNING VLC actually read at launch.
+    $vlcrcPlay = Join-Path $env:APPDATA 'vlc\vlcrc'
+    $vlcPwPlay = (Select-String -Path $vlcrcPlay -Pattern '^http-password=(.+)$').Matches[0].Groups[1].Value.Trim()
+    $vlcAuthPlay = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes(':' + $vlcPwPlay))
+    $nowPlaying = $false
+    foreach ($i in 1..30) {
+        try {
+            $st = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/requests/status.json' -Headers @{ Authorization = "Basic $vlcAuthPlay" }
+            if ($st.state -eq 'playing' -and $st.information.category.meta.filename -like '*real.mkv') { $nowPlaying = $true; break }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    Assert $nowPlaying "VLC is playing the test clip (real.mkv) after the cold-start play"
     Get-Process vlc -ErrorAction SilentlyContinue | Stop-Process -Force
 
     # B4: a saved place must SURVIVE a helper restart - the /movies/play answer asks

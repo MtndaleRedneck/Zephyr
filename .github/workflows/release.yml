@@ -5,11 +5,13 @@ name: Release
 # the mode input:
 #   verify  - gate run only. There is NO publish opt-in in verify mode: the publish jobs are
 #             skipped by their job condition, and no secret is materialised.
-#   release - publication, gated four ways, all verified before any secret or write-permission
+#   release - publication, gated five ways, all verified before any secret or write-permission
 #             step can run: the publish job's own if requires the gate success AND mode=release
 #             AND the matching target AND the platform tag prefix; its FIRST step is the
 #             fail-closed publish guard (tools/zsync/publish-guard.sh), which re-checks the
-#             same four conditions and stops the job with printed reasons.
+#             same conditions and stops the job with printed reasons. For the app target a
+#             fifth gate joins them: the instrumented phone suite must pass on this exact ref
+#             (a red phone suite can no longer publish the app).
 # A read-only publish-readiness job runs on EVERY dispatch (verify included): it evaluates the
 # exact production publish condition, prints each component, and itself fails if a release
 # dispatch would proceed on a failed gate. Verification dispatches use mode=verify plus an
@@ -52,20 +54,23 @@ jobs:
     # including verify mode, and prints each component. Fails the run if a release dispatch
     # would proceed on a failed or missing gate. No secrets, contents:read, writes nothing.
     if: always()
-    needs: [zsync-gate]
+    needs: [zsync-gate, instrumented]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Evaluate the exact publish condition (read-only)
         env:
           GATE_RESULT: ${{ needs.zsync-gate.result }}
+          INSTRUMENTED_RESULT: ${{ needs.instrumented.result }}
           MODE: ${{ inputs.mode }}
           TARGET: ${{ inputs.target }}
           TAG: ${{ inputs.tag }}
           GATED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          gate="$GATE_RESULT"; mode="$MODE"; target="$TARGET"; tag="$TAG"
+          gate="$GATE_RESULT"; instr="$INSTRUMENTED_RESULT"; mode="$MODE"; target="$TARGET"; tag="$TAG"
+          # The instrumented suite only gates the app target; for pc it is not run at all.
+          instr_ok=yes; if [ "$target" = app ] && [ "$instr" != success ]; then instr_ok=no; fi
           tag_ok=no
           case "$target" in
             app) printf '%s' "$tag" | grep -Eq '^zephyr-android-v[0-9]+\.[0-9]+\.[0-9]+$' && tag_ok=yes ;;
@@ -86,21 +91,73 @@ jobs:
             elif [ "$tsha" = "$GATED_SHA" ]; then tag_state=retry
             else tag_state=taken; fi
           fi
-          echo "publish condition components: gate=$gate mode=$mode target=$target tag-syntax-ok=$tag_ok tag-state=$tag_state notes-file=$notes present=$notes_ok"
+          echo "publish condition components: gate=$gate instrumented-ok=$instr_ok mode=$mode target=$target tag-syntax-ok=$tag_ok tag-state=$tag_state notes-file=$notes present=$notes_ok"
           would_publish=no
-          if [ "$gate" = success ] && [ "$mode" = release ] && [ "$tag_ok" = yes ] && { [ "$tag_state" = free ] || [ "$tag_state" = retry ]; } && [ "$notes_ok" = yes ]; then would_publish=yes; fi
+          if [ "$gate" = success ] && [ "$instr_ok" = yes ] && [ "$mode" = release ] && [ "$tag_ok" = yes ] && { [ "$tag_state" = free ] || [ "$tag_state" = retry ]; } && [ "$notes_ok" = yes ]; then would_publish=yes; fi
           echo "publication decision: $would_publish"
           if [ "$mode" = release ] && [ "$would_publish" != yes ]; then
             echo "REFUSED: release dispatch does not satisfy the publish condition" >&2
             exit 1
           fi
 
+  instrumented:
+    # The phone suite gates the phone release: publish-android needs this job green, so a red
+    # instrumented run on the exact ref can no longer publish the app. Runs only for app
+    # release dispatches (verify mode and pc releases never publish the app).
+    if: inputs.mode == 'release' && inputs.target == 'app' && startsWith(inputs.tag, 'zephyr-android-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@d9c87d481d55275bb5441eef3fe0e46805f9ef70 # v3.5.0
+      - run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the headless wire host (real server classes, Linux)
+        run: dotnet build windows/ZephyrPlayer.HeadlessHost/ZephyrPlayer.HeadlessHost.csproj -c Release
+      - name: Start the wire host + seed its library
+        run: |
+          mkdir -p /tmp/zephyr-wire-lib/Documentaries
+          dd if=/dev/urandom of=/tmp/zephyr-wire-lib/"Wire Movie One (2024).mkv" bs=1k count=64
+          dd if=/dev/urandom of=/tmp/zephyr-wire-lib/Documentaries/"Wire Doc.mkv" bs=1k count=16
+          nohup dotnet run --project windows/ZephyrPlayer.HeadlessHost -c Release --no-build -- 47999 /tmp/zephyr-wire-lib > /tmp/wire-host.log 2>&1 &
+          for i in $(seq 1 30); do grep -q PAIRCODE /tmp/wire-host.log && break; sleep 1; done
+          cat /tmp/wire-host.log
+          grep -q PAIRCODE /tmp/wire-host.log || { echo "wire host never came up"; exit 1; }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Real emulator: StreamServer loopback (sockets), SAF listing, and the
+      # inherited gesture/migration rigs - one class per fresh am instrument
+      # session (see scripts/instrumented.sh for why a single session wedges).
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/instrumented.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: instrument-results
+          path: instrument-results/*
+
   publish-android:
     # Production publish condition (exact; mirrored by publish-readiness and tested locally by
-    # tools/zsync/test-publish-condition.py): gate green AND explicit release mode AND this
-    # target AND the platform tag prefix. Plus the fail-closed publish guard as first step.
-    if: needs.zsync-gate.result == 'success' && inputs.mode == 'release' && inputs.target == 'app' && startsWith(inputs.tag, 'zephyr-android-v')
-    needs: [zsync-gate]
+    # tools/zsync/test-publish-condition.py): gate green AND the instrumented phone suite green
+    # on this ref AND explicit release mode AND this target AND the platform tag prefix. Plus
+    # the fail-closed publish guard as first step.
+    if: needs.zsync-gate.result == 'success' && needs.instrumented.result == 'success' && inputs.mode == 'release' && inputs.target == 'app' && startsWith(inputs.tag, 'zephyr-android-v')
+    needs: [zsync-gate, instrumented]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -109,6 +166,7 @@ jobs:
       - name: Publish guard (fail closed)
         env:
           GATE_RESULT: ${{ needs.zsync-gate.result }}
+          INSTRUMENTED_RESULT: ${{ needs.instrumented.result }}
           MODE: ${{ inputs.mode }}
           TARGET: ${{ inputs.target }}
           TAG: ${{ inputs.tag }}
