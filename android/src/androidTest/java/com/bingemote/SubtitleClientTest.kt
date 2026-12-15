@@ -263,8 +263,18 @@ class SubtitleClientTest {
             try {
                 val remote=RemoteState(ctx,store,scope)
                 // The redesign discards a folder listing whose captured pairing generation is
-                // bumped mid-flight (startup writes can do that): retry the refresh until the
-                // listing actually lands instead of assuming one call is enough.
+                // bumped mid-flight, and RemoteState init publishes the pairing tuple async
+                // (PairingPublication.version++ on every publication): a refresh started before
+                // that publication lands always loses. Wait for the generation to hold steady
+                // across two reads, then retry the refresh until the listing actually lands -
+                // still fails if it never lands after quiescence.
+                val quietBy=System.currentTimeMillis()+8000
+                while(System.currentTimeMillis()<quietBy){
+                    val g0=withContext(Dispatchers.Main){store.pairingGeneration}
+                    delay(300)
+                    val g1=withContext(Dispatchers.Main){store.pairingGeneration}
+                    if(g0==g1) break
+                }
                 val folderBy=System.currentTimeMillis()+8000
                 while(remote.subtitleFolder==null && System.currentTimeMillis()<folderBy){withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(200)}
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
@@ -303,8 +313,18 @@ class SubtitleClientTest {
             try{
                 val remote=RemoteState(ctx,store,scope)
                 // The redesign discards a folder listing whose captured pairing generation is
-                // bumped mid-flight (startup writes can do that): retry the refresh until the
-                // listing actually lands instead of assuming one call is enough.
+                // bumped mid-flight, and RemoteState init publishes the pairing tuple async
+                // (PairingPublication.version++ on every publication): a refresh started before
+                // that publication lands always loses. Wait for the generation to hold steady
+                // across two reads, then retry the refresh until the listing actually lands -
+                // still fails if it never lands after quiescence.
+                val quietBy=System.currentTimeMillis()+8000
+                while(System.currentTimeMillis()<quietBy){
+                    val g0=withContext(Dispatchers.Main){store.pairingGeneration}
+                    delay(300)
+                    val g1=withContext(Dispatchers.Main){store.pairingGeneration}
+                    if(g0==g1) break
+                }
                 val folderBy=System.currentTimeMillis()+8000
                 while(remote.subtitleFolder==null && System.currentTimeMillis()<folderBy){withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(200)}
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
