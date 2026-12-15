@@ -4,7 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
-import java.net.ServerSocket
+import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
@@ -13,6 +13,7 @@ class SourceSwitchSubtitleTest {
     @org.junit.After fun cleanSecurePairing() { ZephyrTestSeed.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
     private class Stub : AutoCloseable {
         val requests = CopyOnWriteArrayList<String>()
+        val receivedLoadStamps = CopyOnWriteArrayList<String>()
         private val server = TlsFakePlayer.sslContext.serverSocketFactory.createServerSocket(0)
         val port = server.localPort
         @Volatile var listDelayMs = 0L
@@ -29,9 +30,22 @@ class SourceSwitchSubtitleTest {
                     val body = CharArray(len); var n = 0
                     while (n < len) { val k = reader.read(body, n, len - n); if (k < 0) break; n += k }
                     requests.add(line)
+                    val requestBody = String(body, 0, n)
                     val isLoad = line.contains("/subtitles/load")
-                    Thread.sleep(if (isLoad) loadDelayMs else listDelayMs)
-                    val json = if (isLoad) """{"ok":true}""" else """{"mediaId":"opaque-movie","files":[{"id":"opaque-file","name":"Movie.en.srt"}],"unavailable":false}"""
+                    if (isLoad) {
+                        receivedLoadStamps += JSONObject(requestBody).optString("tapStamp")
+                        Thread.sleep(loadDelayMs)
+                    } else if (line.contains("/subtitles/list")) {
+                        Thread.sleep(listDelayMs)
+                    }
+                    val json = when {
+                        line.contains("/vlc/relay") && requestBody.contains("playlist.json") ->
+                            """{"uri":"${HapticTickTest.StatusStub.STUB_ITEM_URI}","itemId":${HapticTickTest.StatusStub.STUB_ITEM_ID},"tapStamp":"${HapticTickTest.StatusStub.STUB_TAP_STAMP}"}"""
+                        line.contains("/vlc/relay") ->
+                            """{"time":30,"length":3600,"volume":128,"state":"playing","currentplid":${HapticTickTest.StatusStub.STUB_ITEM_ID},"information":{"category":{"meta":{"filename":"demo.mkv"}}}}"""
+                        isLoad -> """{"ok":true}"""
+                        else -> """{"mediaId":"opaque-movie","files":[{"id":"opaque-file","name":"Movie.en.srt"}],"unavailable":false}"""
+                    }
                     val bytes = json.toByteArray()
                     sock.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray() + bytes)
                 }
@@ -41,10 +55,10 @@ class SourceSwitchSubtitleTest {
         override fun close() { running = false; server.close() }
     }
 
-    private suspend fun await(ms: Long = 10000, p: () -> Boolean) {
+    private suspend fun await(ms: Long = 10000, what: String = "condition not reached", p: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { if (p()) return; delay(40) }
-        assertTrue("condition not reached", p())
+        assertTrue(what, p())
     }
 
     private fun setup(stub: Stub, source: Source): Triple<Store, RemoteState, CoroutineScope> {
@@ -76,12 +90,25 @@ class SourceSwitchSubtitleTest {
         Stub().use { stub ->
             val (store, remote, scope) = setup(stub, Source.VLC)
             try {
+                // A real item stamp and the listing must come from the same stable pairing.
+                val deadline = android.os.SystemClock.elapsedRealtime() + 10_000
+                var itemReady = false
+                while (!itemReady && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    val generation = store.pairingGeneration
+                    withContext(Dispatchers.Main) { remote.pollOnce() }
+                    itemReady = remote.status?.tapStamp == HapticTickTest.StatusStub.STUB_TAP_STAMP &&
+                        generation == store.pairingGeneration
+                    if (!itemReady) delay(50)
+                }
+                assertTrue("paired VLC fixture did not produce a verified item", itemReady)
                 withContext(Dispatchers.Main) { remote.refreshSubtitleFiles() }
-                await { remote.subtitleFolder != null }
+                await(what = "verified VLC subtitle folder did not arrive") { remote.subtitleFolder != null }
                 val file = remote.subtitleFolder!!.files.single()
                 stub.loadDelayMs = 2000
                 withContext(Dispatchers.Main) { remote.loadSubtitleFile(file) }
-                await { stub.count("/subtitles/load") == 1 } // first load is now in flight at the helper
+                await(what = "stamped first load did not reach the helper") { stub.receivedLoadStamps.isNotEmpty() }
+                assertEquals(listOf(HapticTickTest.StatusStub.STUB_TAP_STAMP), stub.receivedLoadStamps.toList())
+                assertEquals(1, stub.count("/subtitles/load")) // first load is now in flight at the helper
                 withContext(Dispatchers.Main) { remote.loadSubtitleFile(file) } // queued behind it on the same lane
                 withContext(Dispatchers.Main) { remote.selectSource(Source.ZEPHYR) }
                 assertNull("folder survived the switch", remote.subtitleFolder)

@@ -3,45 +3,37 @@ package com.bingemote
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.os.Build
+import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import org.junit.Assert.fail
 import org.junit.Test
-import org.junit.Before
+import org.json.JSONObject
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import androidx.test.uiautomator.UiSelector
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/**
- * End-to-end proof that the notification card works on 1.12.2:
- * the five card buttons must REACH the PC and do their job, and the card must follow
- * the PC's state. A stub VLC on localhost records every request; the test fires each
- * visible notification button by label and asserts the exact VLC command
- * arrived. A second test 401s every poll and asserts the failure is LOUD in BMBar
- * (1.12.2 swallowed it, which is why a dead card looked fine).
- */
+/** The five buttons shown in the real shade reach the paired helper and VLC. */
 class BarActionsTest {
-    @org.junit.After fun cleanSecurePairing() { ZephyrTestSeed.cleanup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext) }
-    @Before fun notificationPermission() {
-        val inst = InstrumentationRegistry.getInstrumentation()
-        val device = UiDevice.getInstance(inst)
-        device.executeShellCommand("pm grant com.bingemote android.permission.POST_NOTIFICATIONS")
-    }
-
+    @org.junit.After fun cleanSecurePairing() { ZephyrTestSeed.cleanup(InstrumentationRegistry.getInstrumentation().targetContext) }
 
     private class StubVlc {
         val requests = CopyOnWriteArrayList<String>()
         @Volatile var state = "playing"
         @Volatile var time = 30L
         @Volatile var volume = 128
-        @Volatile var authFail = false
-        @Volatile var statusDelayMs = 0L
+        @Volatile var beforeStatusResponse: (() -> Unit)? = null
         private val running = AtomicBoolean(true)
         private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val port = server.localPort
@@ -57,11 +49,6 @@ class BarActionsTest {
                                 val line = r.readLine() ?: ""
                                 while (true) { val h = r.readLine() ?: break; if (h.isEmpty()) break }
                                 val out = sock.getOutputStream()
-                                if (authFail) {
-                                    val body = "{}"
-                                    out.write("HTTP/1.1 401 Unauthorized\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
-                                    out.flush(); sock.close(); return@thread
-                                }
                                 val query = line.substringAfter('?', "")
                                 if (line.contains("command=")) {
                                     // Mutate BEFORE recording: the test wakes on the recorded
@@ -77,11 +64,14 @@ class BarActionsTest {
                                         query.contains("command=volume") -> query.substringAfter("val=", "").substringBefore('&').substringBefore(' ').toIntOrNull()?.let { volume = it }
                                     }
                                     requests += query
-                                } else {
-                                    if (statusDelayMs > 0) Thread.sleep(statusDelayMs)
-                                    requests += "status"
                                 }
-                                val body = """{"time":$time,"length":3600,"volume":$volume,"state":"$state","information":{"category":{"meta":{"filename":"demo.mkv"}}}}"""
+                                val body = if (line.contains("playlist.json")) {
+                                    """{"uri":"${HapticTickTest.StatusStub.STUB_ITEM_URI}","itemId":${HapticTickTest.StatusStub.STUB_ITEM_ID},"tapStamp":"${HapticTickTest.StatusStub.STUB_TAP_STAMP}"}"""
+                                } else {
+                                    val status = """{"time":$time,"length":3600,"volume":$volume,"state":"$state","currentplid":${HapticTickTest.StatusStub.STUB_ITEM_ID},"information":{"category":{"meta":{"filename":"demo.mkv"}}}}"""
+                                    if (!line.contains("command=")) beforeStatusResponse?.invoke()
+                                    status
+                                }
                                 out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
                                 out.flush(); sock.close()
                             } catch (_: Exception) {}
@@ -94,91 +84,179 @@ class BarActionsTest {
         fun stop() { running.set(false); try { server.close() } catch (_: Exception) {} }
     }
 
-    private fun waitFor(what: String, timeoutMs: Long, diag: () -> String = { "" }, cond: () -> Boolean) {
-        val end = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < end) {
-            if (cond()) return
-            Thread.sleep(250)
+    /** Pinned TLS fixture with just the three routes the shade exercises. */
+    private class FixtureHelper(private val vlcPort: Int) {
+        val accepted = CopyOnWriteArrayList<String>()
+        private val server = AutoSetupCheckTest.HelperTls.context.serverSocketFactory
+            .createServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val port = server.localPort
+
+        fun start() = thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) {
+                    runCatching {
+                        socket.use { conn ->
+                            val reader = conn.getInputStream().bufferedReader()
+                            val route = reader.readLine().orEmpty().split(' ').getOrNull(1)
+                            var length = 0
+                            while (true) {
+                                val header = reader.readLine().orEmpty()
+                                if (header.isEmpty()) break
+                                if (header.startsWith("Content-Length:", true)) {
+                                    length = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                                }
+                            }
+                            val body = CharArray(length)
+                            var read = 0
+                            while (read < length) {
+                                val n = reader.read(body, read, length - read)
+                                if (n < 0) break
+                                read += n
+                            }
+                            val json = String(body, 0, read)
+                            val out = conn.getOutputStream()
+                            fun reject(code: Int) {
+                                out.write("HTTP/1.1 $code Fixture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.flush()
+                            }
+                            when (route) {
+                                "/vlc/relay" -> VlcRelayForward.forwardStreaming(vlcPort, null, json, out)
+                                "/vlc/item-control" -> {
+                                    val request = JSONObject(json)
+                                    val command = request.optString("query")
+                                    val intent = request.optString("pauseIntent")
+                                    val expectedIntent = if (command == "command=pl_pause") intent in setOf("pause", "resume") else intent.isEmpty()
+                                    if (request.optString("tapStamp") != HapticTickTest.StatusStub.STUB_TAP_STAMP || !expectedIntent) {
+                                        reject(409)
+                                    } else {
+                                        accepted += command
+                                        VlcRelayForward.forwardStreaming(vlcPort, null, json, out)
+                                    }
+                                }
+                                "/volume/get" -> reject(503) // drive the same protected raw VLC-volume fallback
+                                else -> reject(404)
+                            }
+                        }
+                    }
+                }
+            }
         }
-        Triage.tree("barActions wait: $what")
-        android.util.Log.e("ZephyrTriage", "notifications: " + (runCatching { androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()).executeShellCommand("dumpsys notification --noredact").lines().filter { it.contains("com.zephyr.remote") || it.contains("importance") }.take(12).joinToString(" | ") }.getOrDefault("?")))
-        fail("timeout waiting for: $what | ${diag()}")
+
+        fun stop() = server.close()
+    }
+
+    private fun waitFor(what: String, timeoutMs: Long, cond: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < end) {
+            if (cond()) return
+            Thread.sleep(50)
+        }
+        assertTrue("timeout waiting for: $what", cond())
     }
 
     @Test
     fun buttonsReachStubPcAndCardFollowsState() {
-        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val stub = StubVlc(); stub.start()
-        val prefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        prefs.edit()
-            .putBoolean("setupDone", true)
-            .putString("host", "127.0.0.1")
-            .putInt("vlcPort", stub.port)
-            .putBoolean("lockScreenControls", true)
-            .putBoolean("demoControls", false)
-            .putInt("skipMainSec", 5)
-            .apply()
-        // Secure-only: configured needs a Secure helper pairing (dead helper port; VLC is the stub under test).
-        ZephyrTestSeed.seedHelper(Store(ctx), "127.0.0.1", HapticTickTest.deadPort(), "x")
-        ctx.startService(Intent(ctx, MediaControlsService::class.java))
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        fun bar() = nm.activeNotifications.firstOrNull { it.id == 101 }?.notification
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        fun captureFailure() {
-            device.dumpWindowHierarchy(java.io.File("/sdcard/bar-actions-failure-ui.xml"))
-            device.takeScreenshot(java.io.File("/sdcard/bar-actions-failure.png"))
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val device = UiDevice.getInstance(inst)
+        if (Build.VERSION.SDK_INT >= 33) {
+            inst.uiAutomation.grantRuntimePermission(ctx.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
-        var lastTapStart = 0L
-        fun fire(title: String) {
-            device.openNotification()
-            val button = device.findObject(UiSelector().description(title))
-            if (!button.waitForExists(10_000)) { captureFailure(); fail("no visible custom-row button: $title"); return }
-            lastTapStart = android.os.SystemClock.elapsedRealtime()
-            button.click()
-        }
-        fun hasLabel(title: String): Boolean {
-            device.openNotification()
-            return device.findObject(UiSelector().description(title)).waitForExists(5_000)
+        assertTrue("notification shade needs permission", MediaControls.allowed(ctx))
+        val stub = StubVlc()
+        // Keep the original raw VLC volume-fallback assertion while making the control and
+        // status paths genuinely reachable through a pinned, item-aware helper.
+        val helper = FixtureHelper(stub.port)
+        val service = Intent(ctx, MediaControlsService::class.java)
+        val releasePoll = CountDownLatch(1)
+        fun screenshot(name: String) {
+            if (InstrumentationRegistry.getArguments().getString("allowCaptures") == "false") return
+            ctx.getExternalFilesDir(null)?.let { device.takeScreenshot(java.io.File(it, name)) }
         }
         try {
-            waitFor("custom notification row", 20_000) { bar()?.contentView != null }
-            assertFalse("no media token", bar()!!.extras.containsKey("android.mediaSession"))
-            listOf("Back 5 seconds", "Volume down", "Pause", "Volume up", "Forward 5 seconds").forEach {
-                if (!hasLabel(it)) { captureFailure(); fail("missing visible button: $it") }
+            stub.start()
+            helper.start()
+            HapticTickTest.seedPrefs(ctx, false, stub.port)
+            HapticTickTest.pairWithHelper(Store(ctx), helper.port, "x")
+            assertTrue("controls service start", ctx.startService(service) != null)
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            fun bar() = nm.activeNotifications.firstOrNull { it.id == 101 }?.notification
+            fun hasLabel(title: String): Boolean {
+                device.openNotification()
+                return device.findObject(UiSelector().description(title)).waitForExists(5000)
             }
-            // Pause: playing -> pl_pause must reach the PC.
-            stub.statusDelayMs = 1800
-            fire("Pause")
-            waitFor("pl_pause at stub", 10_000) { stub.requests.any { it.contains("pl_pause") } }
-            val tapToReceipt = android.os.SystemClock.elapsedRealtime() - lastTapStart
-            println("BAR_LATENCY_MS=$tapToReceipt (status endpoint delayed1800ms)")
-            java.io.File(ctx.getExternalFilesDir(null),"bar-latency.txt").writeText("tap-to-command-ms=$tapToReceipt\nstatus-delay-ms=1800\n")
-            if(tapToReceipt >= 1600) fail("tap waited on status poll: ${tapToReceipt}ms")
-            stub.statusDelayMs = 0
-            // The card must follow the PC's state: stub is paused, the label flips to Play.
-            waitFor("label flips to Play", 15_000) { hasLabel("Play") }
+            fun fire(title: String) {
+                device.openNotification()
+                val button = device.findObject(UiSelector().description(title))
+                assertTrue("no visible custom-row button: $title", button.waitForExists(10000))
+                assertTrue("could not click: $title", button.click())
+            }
+            fun atHelper(query: String) = helper.accepted.count { it == query }
+            fun atVlc(query: String) = stub.requests.count { it.substringBefore(' ') == query }
+            waitFor("custom notification row", 20000) { bar()?.contentView != null }
+            assertFalse("no media token", checkNotNull(bar()).extras.containsKey("android.mediaSession"))
+            for (label in listOf("Back 5 seconds", "Volume down", "Pause", "Volume up", "Forward 5 seconds")) {
+                assertTrue("missing visible button: $label", hasLabel(label))
+            }
+            // Prove the tap is accepted while a real status reply is still held, separately
+            // from enforcing the original 1600 ms latency budget.
+            val pollHeld = CountDownLatch(1)
+            val pollDone = CountDownLatch(1)
+            val holdOnce = AtomicBoolean(true)
+            device.openNotification()
+            val pause = device.findObject(UiSelector().description("Pause"))
+            assertTrue("no visible Pause button", pause.waitForExists(10000))
+            stub.beforeStatusResponse = {
+                if (holdOnce.compareAndSet(true, false)) {
+                    pollHeld.countDown()
+                    try { releasePoll.await(2500, TimeUnit.MILLISECONDS) } finally { pollDone.countDown() }
+                }
+            }
+            val playCommand = "command=pl_pause"
+            try {
+                assertTrue("did not observe the delayed status reply", pollHeld.await(10, TimeUnit.SECONDS))
+                val start = SystemClock.elapsedRealtime()
+                assertTrue("could not click Pause", pause.click())
+                waitFor("stamped Pause reached helper and VLC during the held reply", 1600) {
+                    atHelper(playCommand) == 1 && atVlc(playCommand) == 1
+                }
+                val latency = SystemClock.elapsedRealtime() - start
+                assertTrue("tap exceeded the 1600 ms budget: ${latency}ms", latency < 1600)
+                assertEquals("status reply completed before command receipt", 1L, pollDone.count)
+                println("BAR_LATENCY_MS=$latency")
+            } finally {
+                releasePoll.countDown()
+                stub.beforeStatusResponse = null
+            }
+            waitFor("label flips to Play", 15000) { hasLabel("Play") }
             fire("Play")
-            waitFor("second pl_pause at stub", 10_000) { stub.requests.count { it.contains("pl_pause") } == 2 }
-            waitFor("label flips to Pause", 15_000) { hasLabel("Pause") }
-            // Skips use his 5s interval (VLC relative skip, no clock assumption).
+            waitFor("second stamped toggle reaches helper and VLC", 10000) {
+                atHelper(playCommand) == 2 && atVlc(playCommand) == 2
+            }
+            waitFor("label flips to Pause", 15000) { hasLabel("Pause") }
+            val back = "command=seek&val=-5s"
             fire("Back 5 seconds")
-            waitFor("seek back at stub", 10_000, { stub.requests.joinToString() }) { stub.requests.any { it.contains("command=seek&val=-5s") } }
+            waitFor("stamped seek back reaches helper and VLC", 10000) { atHelper(back) == 1 && atVlc(back) == 1 }
+            val forward = "command=seek&val=%2B5s"
             fire("Forward 5 seconds")
-            waitFor("seek fwd at stub", 10_000, { stub.requests.joinToString() }) { stub.requests.any { it.contains("command=seek&val=%2B5s") } }
-            // Volume: 128 -> 115 -> 128 in raw VLC units.
+            waitFor("stamped seek forward reaches helper and VLC", 10000) { atHelper(forward) == 1 && atVlc(forward) == 1 }
             fire("Volume down")
-            waitFor("volume down at stub", 10_000, { stub.requests.joinToString() }) { stub.requests.any { it.contains("command=volume&val=115") } }
+            waitFor("VLC fallback volume down", 10000) { atVlc("command=volume&val=115") == 1 }
+            assertEquals(115, stub.volume)
             fire("Volume up")
-            waitFor("volume up at stub", 10_000, { stub.requests.joinToString() }) { stub.requests.any { it.contains("command=volume&val=128") } }
-            device.takeScreenshot(java.io.File(ctx.getExternalFilesDir(null), "compact-bar.png"))
+            waitFor("VLC fallback volume up", 10000) { atVlc("command=volume&val=128") == 1 }
+            assertEquals(128, stub.volume)
+            screenshot("compact-bar.png")
             device.pressHome()
             Thread.sleep(500)
-            device.takeScreenshot(java.io.File(ctx.getExternalFilesDir(null), "status-bar-icon.png"))
-            assertFalse("row must not create a media token", bar()!!.extras.containsKey("android.mediaSession"))
+            screenshot("status-bar-icon.png")
+            assertFalse("row must not create a media token", checkNotNull(bar()).extras.containsKey("android.mediaSession"))
         } finally {
-            ctx.stopService(Intent(ctx, MediaControlsService::class.java))
+            releasePoll.countDown()
+            ctx.stopService(service)
+            helper.stop()
             stub.stop()
         }
     }
-
 }
