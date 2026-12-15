@@ -12,6 +12,22 @@ import org.junit.Test
  *  is exercised over the actual phone protocol with the saved token. */
 class StoreMigrationTest {
 
+    @Test fun shadeIsOnByDefaultButSavedChoicesAreNeverReset() {
+        val prefs = MapPrefs()
+        val secrets = MapPrefs()
+        val clean = Store(prefs, secrets)
+        assertTrue(clean.lockScreenControls)
+        assertEquals(10, clean.skipMainSec)
+        assertFalse(prefs.contains("lockScreenControls"))
+        clean.lockScreenControls = false
+        clean.skipMainSec = 5
+        val reopened = Store(prefs, secrets)
+        assertFalse(reopened.lockScreenControls)
+        assertEquals(5, reopened.skipMainSec)
+        reopened.lockScreenControls = true
+        assertTrue(Store(prefs, secrets).lockScreenControls)
+    }
+
     /** Minimal in-memory SharedPreferences that records every written key. */
     private class MapPrefs(initial: Map<String, Any?> = emptyMap()) : android.content.SharedPreferences {
         val map = HashMap(initial)
