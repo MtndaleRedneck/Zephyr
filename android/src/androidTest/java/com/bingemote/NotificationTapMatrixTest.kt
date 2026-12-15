@@ -68,10 +68,22 @@ class NotificationTapMatrixTest {
             "iteration=$tag alive=${MediaControlsService.testServiceAlive} observerSet=${MediaControlsService.requestObservedPoll != null} testPollSet=${MediaControlsService.requestTestPoll != null} stubPollsBefore=$stubBefore stubPollsAfter=${stub?.polls?.get()} (unchanged=pre-HTTP path; increased=completion path - a diagnosis lead, not exoneration)")
         assertTrue("observed poll", observed)
     }
+    // The redesign posts the minimal "Playback remote" notification (no content view) whenever
+    // there is no connected playback to control (MediaControls.kt:538/614): at startup and the
+    // moment a poll fails. currentRow therefore awaits the rendered card, not any notification.
+    private fun activeNotification() = ctx.getSystemService(NotificationManager::class.java)
+        .activeNotifications.singleOrNull { it.packageName == ctx.packageName }?.notification
+    private fun awaitCard() {
+        await("rendered controls card posted") { activeNotification()?.contentView != null }
+    }
+    private fun awaitBare() {
+        await("bare notification posted (card withdrawn)") {
+            val n = activeNotification(); n != null && n.contentView == null
+        }
+    }
     private fun currentRow(): View {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        await("active notification posted") { nm.activeNotifications.any { it.packageName == ctx.packageName } }
-        val n = nm.activeNotifications.single { it.packageName == ctx.packageName }.notification
+        awaitCard()
+        val n = activeNotification()!!
         lateinit var row: View
         inst.runOnMainSync { row = n.contentView.apply(ctx, FrameLayout(ctx)) }
         return row
@@ -108,9 +120,46 @@ class NotificationTapMatrixTest {
             } finally { MediaControlsService.postProbe = null; stop(); stub.stop() }
         }
     }
-    @Test fun startupAllFiveAcknowledgeOnce() = matrix("startup")
+    // Redesign premise: before the first verified poll there is no connected playback, so the
+    // service posts the bare "Playback remote" notification and nothing is tappable, and the
+    // card must appear only after a poll connects. (Five-button acknowledgement on the rendered
+    // card is the connected row's coverage; this row proves the bare-then-card transition.)
+    @Test fun startupBareUntilFirstConnectedPoll() {
+        val stub = HapticTickTest.StatusStub(); stub.start()
+        try {
+            HapticTickTest.seedPrefsPaired(ctx, true, stub.port)
+            ctx.startService(Intent(ctx, MediaControlsService::class.java))
+            await("service ready startup") { MediaControlsService.requestObservedPoll != null }
+            awaitBare()
+            assertEquals("haptics without a card", 0, hits.get())
+            val beforeCommands = stub.commands.size
+            poll("startup", stub)
+            awaitCard()
+            assertEquals("no commands before the first connected poll", beforeCommands, stub.commands.size)
+        } finally { stop(); stub.stop() }
+    }
     @Test fun connectedAllFiveAcknowledgeOnce() = matrix("connected")
-    @Test fun lostConnectionAllFiveAcknowledgeOnce() = matrix("lost")
+    // Redesign premise: recordPollFailure withdraws the card the moment a poll fails
+    // (MediaControls.kt:437-445) - a dead connection leaves nothing tappable and no
+    // command or haptic may leak after the loss.
+    @Test fun lostConnectionWithdrawsCardAndLeaksNothing() {
+        val stub = HapticTickTest.StatusStub(); stub.start()
+        try {
+            HapticTickTest.seedPrefsPaired(ctx, true, stub.port)
+            ctx.startService(Intent(ctx, MediaControlsService::class.java))
+            await("service ready lost") { MediaControlsService.requestObservedPoll != null }
+            poll("lost-connect", stub)
+            awaitCard()
+            hits.set(0)
+            val beforeCommands = stub.commands.size
+            stub.failStatus = true
+            poll("lost-fail", stub)
+            awaitBare()
+            Thread.sleep(500)
+            assertEquals("haptics after the connection died", 0, hits.get())
+            assertEquals("commands after the connection died", beforeCommands, stub.commands.size)
+        } finally { stop(); stub.stop() }
+    }
     @Test fun appOffSuppressesAllFive() = matrix("connected", appOn = false)
     @Test fun systemOffSuppressesAllFive() = matrix("connected", systemOn = false)
     @Test fun unknownAndStartNeverAcknowledge() {
