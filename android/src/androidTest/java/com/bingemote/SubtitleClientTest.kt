@@ -286,7 +286,7 @@ class SubtitleClientTest {
                         if(rec==null) "no-picker-record"
                         else readVlcSubtitleFolder(rec).let{"folder=${it.folder!=null} error=${it.error}"}
                     }catch(e:Exception){"threw ${e.javaClass.simpleName}: ${e.message?.take(100)}"}
-                    fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] listError=${remote.subtitleListError} listLoading=${remote.subtitleListLoading} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
+                    fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] fileError=${remote.subtitleFileError} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
                 }
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=700;stub.failLoadOnly=true
@@ -347,7 +347,7 @@ class SubtitleClientTest {
                         if(rec==null) "no-picker-record"
                         else readVlcSubtitleFolder(rec).let{"folder=${it.folder!=null} error=${it.error}"}
                     }catch(e:Exception){"threw ${e.javaClass.simpleName}: ${e.message?.take(100)}"}
-                    fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] listError=${remote.subtitleListError} listLoading=${remote.subtitleListLoading} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
+                    fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] fileError=${remote.subtitleFileError} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
                 }
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=2500
