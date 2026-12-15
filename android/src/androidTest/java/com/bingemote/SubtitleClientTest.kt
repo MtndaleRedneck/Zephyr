@@ -277,6 +277,17 @@ class SubtitleClientTest {
                 }
                 val folderBy=System.currentTimeMillis()+8000
                 while(remote.subtitleFolder==null && System.currentTimeMillis()<folderBy){withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(200)}
+                if(remote.subtitleFolder==null){
+                    // The refresh drops silently (swallowed fetch errors land as folder=null,error=null),
+                    // so say exactly which leg lost: no pairing record, the direct fetch failing, or the
+                    // refresh discarding a listing the same fetch returns fine.
+                    val rec=withContext(Dispatchers.Main){store.folderPickerRecord()?.first}
+                    val direct=try{
+                        if(rec==null) "no-picker-record"
+                        else readVlcSubtitleFolder(rec).let{"folder=${it.folder!=null} error=${it.error}"}
+                    }catch(e:Exception){"threw ${e.javaClass.simpleName}: ${e.message?.take(100)}"}
+                    fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] listError=${remote.subtitleListError} listLoading=${remote.subtitleListLoading} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
+                }
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=700;stub.failLoadOnly=true
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}
@@ -327,6 +338,17 @@ class SubtitleClientTest {
                 }
                 val folderBy=System.currentTimeMillis()+8000
                 while(remote.subtitleFolder==null && System.currentTimeMillis()<folderBy){withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(200)}
+                if(remote.subtitleFolder==null){
+                    // The refresh drops silently (swallowed fetch errors land as folder=null,error=null),
+                    // so say exactly which leg lost: no pairing record, the direct fetch failing, or the
+                    // refresh discarding a listing the same fetch returns fine.
+                    val rec=withContext(Dispatchers.Main){store.folderPickerRecord()?.first}
+                    val direct=try{
+                        if(rec==null) "no-picker-record"
+                        else readVlcSubtitleFolder(rec).let{"folder=${it.folder!=null} error=${it.error}"}
+                    }catch(e:Exception){"threw ${e.javaClass.simpleName}: ${e.message?.take(100)}"}
+                    fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] listError=${remote.subtitleListError} listLoading=${remote.subtitleListLoading} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
+                }
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=2500
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}
