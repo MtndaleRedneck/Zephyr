@@ -262,7 +262,11 @@ class SubtitleClientTest {
             val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
             try {
                 val remote=RemoteState(ctx,store,scope)
-                withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(300)
+                // The redesign discards a folder listing whose captured pairing generation is
+                // bumped mid-flight (startup writes can do that): retry the refresh until the
+                // listing actually lands instead of assuming one call is enough.
+                val folderBy=System.currentTimeMillis()+8000
+                while(remote.subtitleFolder==null && System.currentTimeMillis()<folderBy){withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(200)}
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=700;stub.failLoadOnly=true
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}
@@ -298,7 +302,11 @@ class SubtitleClientTest {
             val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
             try{
                 val remote=RemoteState(ctx,store,scope)
-                withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(300)
+                // The redesign discards a folder listing whose captured pairing generation is
+                // bumped mid-flight (startup writes can do that): retry the refresh until the
+                // listing actually lands instead of assuming one call is enough.
+                val folderBy=System.currentTimeMillis()+8000
+                while(remote.subtitleFolder==null && System.currentTimeMillis()<folderBy){withContext(Dispatchers.Main){remote.refreshSubtitleFiles()};delay(200)}
                 withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=2500
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}

@@ -81,7 +81,9 @@ class NotificationTapMatrixTest {
             stop(); hits.set(0)
             val stub = HapticTickTest.StatusStub(); stub.start()
             try {
-                HapticTickTest.seedPrefs(ctx, appOn, stub.port)
+                // The redesign renders actionable bar buttons only for a Secure-paired helper:
+                // pair it (the shared TLS fixture) instead of seeding bare VLC prefs.
+                HapticTickTest.seedPrefsPaired(ctx, appOn, stub.port)
                 device.executeShellCommand("settings put system haptic_feedback_enabled ${if (systemOn) 1 else 0}")
                 ctx.startService(Intent(ctx, MediaControlsService::class.java))
                 await("service ready $state/$id") { MediaControlsService.requestObservedPoll != null }
