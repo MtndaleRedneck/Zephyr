@@ -7,7 +7,9 @@ import android.Manifest
 import android.os.Build
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.junit.Test
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
@@ -188,9 +190,17 @@ class BarActionsTest {
             }
             fun fire(title: String) {
                 device.openNotification()
-                val button = device.findObject(UiSelector().description(title))
-                assertTrue("no visible custom-row button: $title", button.waitForExists(10000))
-                assertTrue("could not click: $title", button.click())
+                val button = device.wait(Until.findObject(By.desc(title).enabled(true).clickable(true)), 10000)
+                    ?: throw AssertionError("no enabled, clickable custom-row button: $title")
+                val bounds = button.visibleBounds
+                val x = bounds.centerX()
+                val y = bounds.centerY()
+                assertTrue("button has no on-screen tap target: $title", !bounds.isEmpty &&
+                    x in 0 until device.displayWidth && y in 0 until device.displayHeight)
+                // UiObject.click waits for an accessibility content/selection event. A seek
+                // can succeed without changing this notification. Inject one real tap, then
+                // use the existing stamped wire receipt (not a shade refresh) to prove it.
+                assertTrue("could not inject the shade tap: $title", device.click(x, y))
             }
             fun atHelper(query: String) = helper.accepted.count { it == query }
             fun atVlc(query: String) = stub.requests.count { it.substringBefore(' ') == query }
