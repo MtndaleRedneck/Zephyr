@@ -34,6 +34,7 @@ internal object MediaControlsPlayback {
                 st.optBoolean("fullscreen"), emptyList()))
             return true
         }
+        val mixer = store.folderPickerRecord() ?: return false
         val vs = store.helperVlcSnapshot()   // one target (helper AND direct VLC fallback) for the whole operation
         val ep = vs.endpoint
         val helper = if (ep.token.isNotBlank())
@@ -55,10 +56,10 @@ internal object MediaControlsPlayback {
                 HelperClient.volumeMute(ep.host, ep.port, ep.token, false)
             }
         } else {
-            val st = Vlc.status(ep.host, vs.vlcPort, vs.vlcPassword)   // fresh, bound to this operation's snapshot (the cached lastStatus is not keyed to a PC)
-            val next = (st.volumeRaw + delta).coerceIn(0, Vlc.VOLUME_100)
-            Vlc.setVolume(ep.host, vs.vlcPort, vs.vlcPassword, next)
-            onStatus(st.copy(volumeRaw = next))
+            if (store.pairingGeneration != mixer.second) return false
+            val next = (Vlc.mixerVolumeHeld(mixer.first) + delta).coerceIn(0, Vlc.VOLUME_100)
+            if (store.pairingGeneration != mixer.second || store.selectedSource != Source.VLC) return false
+            Vlc.setVolumeHeld(mixer.first, next)
         }
         return true
     }

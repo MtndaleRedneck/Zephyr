@@ -94,80 +94,103 @@ internal static class Movies
         catch (Exception) { return Error(404, "not found", "That folder does not exist on the PC."); }
     }
 
-    /// <summary>Start VLC with the chosen file and the web interface the app expects. The body
-    /// password is a FALLBACK only: the helper uses vlcrc's effective password whenever one is
-    /// configured.</summary>
-    public static string Play(string root, string rel, int httpPort, string? fallbackPassword, bool fullscreen, IPAddress bindTo, bool? resume)
+    /// <summary>Start the selected PC file through the shared VLC command lane.</summary>
+    public static async Task<PlaybackCoordination.PlaybackLane.Result> Play(string root, string rel, int httpPort, string httpPassword, bool fullscreen, IPAddress bindTo, bool? resume)
     {
+        PlaybackCoordination.PlaybackLane.Result Fail(int code, string error, string detail) => CoordinatedVlc.NotSent(400, Error(code, error, detail));
         var file = Jail(root, rel);
-        if (file == null || !File.Exists(file)) return Error(404, "not found", "That file does not exist on the PC.");
-        if (!VideoExt.Contains(Path.GetExtension(file))) return Error(400, "not a video", "That file is not a video.");
+        if (file == null || !File.Exists(file)) return Fail(404, "not found", "That file does not exist on the PC.");
+        if (!VideoExt.Contains(Path.GetExtension(file))) return Fail(400, "not a video", "That file is not a video.");
         var vlc = FindVlc();
-        if (vlc == null) return Error(404, "vlc not found", "VLC does not seem to be installed on this PC (looked in the usual places).");
+        if (vlc == null) return Fail(404, "vlc not found", "VLC does not seem to be installed on this PC (looked in the usual places).");
         // A saved place from last time: ask first (the phone shows Resume / Start over).
         if (resume == null)
         {
             var ask = ResumeTracker.Ask(file);
             if (ask != null)
-                return JsonSerializer.Serialize(new { ask = new { position = ask.Value.position, length = ask.Value.length } });
+                return CoordinatedVlc.NotSent(200, JsonSerializer.Serialize(new { ask = new { position = ask.Value.position, length = ask.Value.length } }));
         }
-        if (resume == false) ResumeTracker.Clear(file);
-        // One launch/write exclusion with the rotation pass (lock order: LaunchWriteMutex >
-        // ConfigSaveLock; a lock{} block compiles to try/finally, so the mutex always releases).
-        // With a target outstanding, one inline apply attempt runs here so the launched VLC and
-        // vlcrc agree; a failed attempt never blocks the play - VLC launches with the effective
-        // password and the timed pass keeps converging.
-        string httpPassword;
-        lock (VlcRotation.LaunchWriteMutex)
+        return await CoordinatedVlc.Run(httpPort, httpPassword, async (scope, ct) =>
         {
-            try
+            var incarnation = CoordinatedVlc.Incarnation(httpPort);
+            var live = await VlcRelay.Forward(httpPort, httpPassword, new("status.json", ""), ct);
+            if (live.status == 422) return CoordinatedVlc.NotSent(live.status, live.body);
+            if (incarnation == null && live.status == 200)
+                return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC listener identity unavailable\"}");
+            var before = incarnation == null ? null : await CoordinatedVlc.ReadItem(httpPort, httpPassword, ct);
+            if (incarnation != null && before == null)
             {
-                var (t, landed, gen) = VlcRotation.SnapshotCommitted();
-                if (t != null)
+                return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC state unavailable\"}");
+            }
+            return await scope.Dispatch(incarnation, null, async deadline =>
+            {
+                if (CoordinatedVlc.Incarnation(httpPort) != incarnation)
+                    return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC process changed\"}");
+                deadline.ThrowIfCancellationRequested();
+                // One launch/write exclusion with the rotation pass (lock order: LaunchWriteMutex >
+                // ConfigSaveLock; a lock{} block compiles to try/finally, so the mutex always releases).
+                // With a target outstanding, one inline apply attempt runs here so the launched VLC and
+                // vlcrc agree; a failed attempt never blocks the play - VLC launches with the effective
+                // password and the timed pass keeps converging.
+                lock (VlcRotation.LaunchWriteMutex)
                 {
-                    var obs = VlcSetup.ReadHealthy();
-                    if (obs.ReadOk && !obs.HealthyFor(t)) VlcRotation.RecordDivergence(obs.Password); // a failed read is unknown, not divergence
-                    VlcRotation.ApplyTargetUnderMutex(t, landed, gen, obs);
+                    try
+                    {
+                        var (t, landed, gen) = VlcRotation.SnapshotCommitted();
+                        if (t != null)
+                        {
+                            var obs = VlcSetup.ReadHealthy();
+                            if (obs.ReadOk && !obs.HealthyFor(t)) VlcRotation.RecordDivergence(obs.Password); // a failed read is unknown, not divergence
+                            VlcRotation.ApplyTargetUnderMutex(t, landed, gen, obs);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.Log("VLC password-change inline attempt failed (" + ex.GetType().Name + ").");
+                    }
+                    httpPassword = VlcSetup.EffectivePassword() ?? httpPassword;
+                    // ArgumentList, never string concatenation: a quote in the VLC password must not
+                    // become extra VLC options.
+                    var psi = new ProcessStartInfo { FileName = vlc, UseShellExecute = false };
+                    psi.ArgumentList.Add(file);
+                    psi.ArgumentList.Add("--extraintf=http");
+                    psi.ArgumentList.Add("--http-host=" + BindAddress(bindTo));
+                    psi.ArgumentList.Add("--http-port=" + httpPort);
+                    psi.ArgumentList.Add("--http-password=" + httpPassword);
+                    // A second tap hands the file to the running VLC instead of opening another one.
+                    psi.ArgumentList.Add("--one-instance");
+                    if (fullscreen) psi.ArgumentList.Add("--fullscreen");
+                    // Phone-launched plays never get VLC's own "continue from last time?" prompt;
+                    // the phone's Resume / Start over dialog is the one place that is decided.
+                    psi.ArgumentList.Add("--qt-continue=0");
+                    if (resume == true)
+                    {
+                        var ask = ResumeTracker.Ask(file);
+                        if (ask != null) psi.ArgumentList.Add("--start-time=" + (int)ask.Value.position);
+                    }
+                    try
+                    {
+                        if (deadline.IsCancellationRequested || CoordinatedVlc.Incarnation(httpPort) != incarnation)
+                            return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC changed or launch expired\"}");
+                        using var started = Process.Start(psi) ?? throw new InvalidOperationException("VLC launch did not start a process");
+                    }
+                    catch (Exception ex)
+                    {
+                        // The detail is UI on the phone: plain words, never a raw exception message.
+                        Program.Log("VLC could not be started: " + ex.Message);
+                        return Fail(500, "launch failed", "VLC could not be started on this PC.");
+                    }
+
                 }
-            }
-            catch (Exception ex)
-            {
-                Program.Log("VLC password-change inline attempt failed (" + ex.GetType().Name + ").");
-            }
-            httpPassword = VlcSetup.EffectivePassword() ?? fallbackPassword ?? "";
-            // ArgumentList, never string concatenation: a quote in the VLC password must not
-            // become extra VLC options.
-            var psi = new ProcessStartInfo { FileName = vlc, UseShellExecute = false };
-            psi.ArgumentList.Add(file);
-            psi.ArgumentList.Add("--extraintf=http");
-            psi.ArgumentList.Add("--http-host=" + BindAddress(bindTo));
-            psi.ArgumentList.Add("--http-port=" + httpPort);
-            psi.ArgumentList.Add("--http-password=" + httpPassword);
-            // A second tap hands the file to the running VLC instead of opening another one.
-            psi.ArgumentList.Add("--one-instance");
-            if (fullscreen) psi.ArgumentList.Add("--fullscreen");
-            // Phone-launched plays never get VLC's own "continue from last time?" prompt;
-            // the phone's Resume / Start over dialog is the one place that is decided.
-            psi.ArgumentList.Add("--qt-continue=0");
-            if (resume == true)
-            {
-                var ask = ResumeTracker.Ask(file);
-                if (ask != null) psi.ArgumentList.Add("--start-time=" + (int)ask.Value.position);
-            }
-            try
-            {
-                Process.Start(psi);
-            }
-            catch (Exception ex)
-            {
-                // The detail is UI on the phone: plain words, never a raw exception message.
-                Program.Log("VLC could not be started: " + ex.Message);
-                return Error(500, "launch failed", "VLC could not be started on this PC.");
-            }
-            ResumeTracker.NoteLaunch(httpPort, httpPassword);
-            Program.Log("Started VLC with: " + file);
-        }
-        return JsonSerializer.Serialize(new { ok = true });
+                var uri = new Uri(Path.GetFullPath(file)).AbsoluteUri;
+                var key = VlcRelay.ItemKey(uri, httpPassword);
+                if (key == null || !await CoordinatedVlc.AwaitItem(httpPort, httpPassword, key, before, incarnation, deadline))
+                    return PlaybackCoordination.PlaybackLane.Unavailable;
+                if (resume == false) ResumeTracker.Clear(file);
+                ResumeTracker.NoteLaunch(httpPort, httpPassword);
+                return CoordinatedVlc.NotSent(200, "{\"ok\":true}");
+            });
+        });
     }
 
     /// <summary>VLC's web interface listens on this PC only. The phone controls VLC through the helper's
@@ -177,7 +200,7 @@ internal static class Movies
     /// <summary>A phone stream needs VLC and its web interface. If VLC is not running, start it (no file) with the same
     /// web-interface settings a file launch uses, then wait for the interface to answer. Returns null when VLC is
     /// answering, else an error body. Opening a movie already on the PC starts VLC the same way.</summary>
-    internal static async Task<string?> EnsureVlcRunning(int httpPort, string httpPassword, IPAddress bindTo)
+    internal static async Task<string?> EnsureVlcRunning(int httpPort, string httpPassword, IPAddress bindTo, bool applyPendingRotation = false)
     {
         static bool Closed((int status, string body) a) => a.status != 200 && a.body.Contains("vlc unreachable");
         var probe = await VlcRelay.Forward(httpPort, httpPassword, new VlcRelay.Checked("status.json", ""));
@@ -186,6 +209,22 @@ internal static class Movies
         if (vlc == null) return Error(404, "vlc not found", "VLC does not seem to be installed on this PC (looked in the usual places).");
         lock (VlcRotation.LaunchWriteMutex)
         {
+            if (applyPendingRotation)
+            {
+                // Preserve the prior inline attempt for a closed VLC library launch.
+                try
+                {
+                    var (target, landed, generation) = VlcRotation.SnapshotCommitted();
+                    if (target != null)
+                    {
+                        var observed = VlcSetup.ReadHealthy();
+                        if (observed.ReadOk && !observed.HealthyFor(target)) VlcRotation.RecordDivergence(observed.Password);
+                        VlcRotation.ApplyTargetUnderMutex(target, landed, generation, observed);
+                    }
+                }
+                catch (Exception ex) { Program.Log("VLC password-change inline attempt failed (" + ex.GetType().Name + ")."); }
+                httpPassword = VlcSetup.EffectivePassword() ?? httpPassword;
+            }
             try
             {
                 var psi = new ProcessStartInfo { FileName = vlc, UseShellExecute = false };

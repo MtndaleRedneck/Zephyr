@@ -32,6 +32,7 @@ class RemoteState(
 ) {
     var status by mutableStateOf<VlcStatus?>(null)
         private set
+    @Volatile private var foreignPlayback = false
     private var statusGen by mutableStateOf<Long?>(null)
     var unreachable by mutableStateOf(false)
         private set
@@ -118,7 +119,7 @@ class RemoteState(
         movedGate.clear(); helperMovedTo = null
         // Poll-derived state described the old PC. Reset it to "connecting" here, on Main, after the pairing write (which ran on IO before this):
         // a stale poll block either ran earlier (this overwrites it) or sees a different token and publishes nothing.
-        status = null; statusGen = null; subtitleFolderGen = null; failures = 0; helperFailures = 0; helperDownAt = 0L; closedPolls = 0; lastConnectedAt = 0L
+        status = null; statusGen = null; foreignPlayback = false; subtitleFolderGen = null; failures = 0; helperFailures = 0; helperDownAt = 0L; closedPolls = 0; lastConnectedAt = 0L
         unreachable = false; setVlcClosed(false); vlcRefused = false; helperDown = false; helperNotice = false; unpaired = false
         winVolume = null; connecting = true; muted = false; keyChanged = false   // keyChanged is recomputed from shared state on the next poll
     }
@@ -224,7 +225,7 @@ class RemoteState(
         store.selectedSource = source
         shownSource = source
         MediaControls.sync(app, store)
-        status = null; statusGen = null; winVolume = null; pickedSubtitle = null
+        status = null; statusGen = null; foreignPlayback = false; winVolume = null; pickedSubtitle = null
         // Helper-only subtitle work must not outlive the source it belonged to.
         vlcSourceEpoch++; subtitleRequest++; subtitleListRequest++; subtitleFolder = null; subtitleFolderGen = null; pickedSubtitleFile = null
         subtitleListLoading = false; subtitleMutationLoading = false; subtitleListFlight.invalidate()
@@ -506,9 +507,10 @@ class RemoteState(
             // wiped the subtitle pick and folder mid-startup. The title shown is the
             // remembered hand-off name for phone serves (Vlc.displayTitle).
             if (store.pairingGeneration != pollGeneration || vlcSourceEpoch != pollSourceEpoch) return
-            status = s.copy(title = Vlc.displayTitle(s, store.lastStreamPlayName))
+            foreignPlayback = s.suppressPlayback
+            status = if (s.suppressPlayback) null else s.copy(title = Vlc.displayTitle(s))
             statusGen = pollGeneration
-            lastConnectedAt = android.os.SystemClock.elapsedRealtime()
+            lastConnectedAt = if (s.suppressPlayback) 0L else android.os.SystemClock.elapsedRealtime()
             // A new video clears the remembered subtitle pick; the sheet then shows the
             // file's own selected track instead of a checkmark from the previous video.
             val mediaKey = Vlc.mediaKey(s)
@@ -683,6 +685,7 @@ class RemoteState(
         // and must not feed the unreachable counter.
         if (!store.isPaired(store.selectedSource)) return
         val target = store.selectedSource
+        if (target == Source.VLC && foreignPlayback && kind != "volume") return
         // Same for the Zephyr Player: the whole tuple at tap time.
         val zTap = if (target == Source.ZEPHYR) store.zephyrTarget() else null
         // The PC this tap was made for (pairing token; lock-free read). A command that runs after a re-pair does not follow the new PC.
@@ -693,7 +696,8 @@ class RemoteState(
         // ones are also swallowed PC-side, so one tap never half-lands). A queued tap never
         // moves to a different source after a selector change.
         val gated: () -> Unit = {
-            if (store.selectedSource == target && store.isPaired(target)) {
+            if (store.selectedSource == target && store.isPaired(target) &&
+                !(target == Source.VLC && foreignPlayback && kind != "volume")) {
                 // ONE locked read for the whole command (dark-screen probe, wake and the block itself), taken at execution on this IO thread.
                 val snap = store.helperVlcSnapshot()
                 val ep = snap.endpoint
@@ -713,6 +717,16 @@ class RemoteState(
         cmds.trySend(Cmd(kind, System.currentTimeMillis(), subtitleGeneration, gated))
     }
 
+    private fun queueVlcItem(kind: String, tap: VlcStatus?, command: String, pauseIntent: String? = null) {
+        if (tap?.tapStamp == null || tap.suppressPlayback) return
+        val record = (store.helperPairing() as? PairedCredential.State.Secure)?.credential ?: return
+        val generation = store.pairingGeneration
+        fire(kind) { _ ->
+            if (store.selectedSource != Source.VLC) return@fire
+            if (store.pairingGeneration == generation) Vlc.sendItemCommand(record, tap, command, pauseIntent)
+        }
+    }
+
     fun togglePause() {
         // A disconnected tap is intentionally inert, without disabled styling.
         if (unreachable || vlcClosed || vlcRefused || lastConnectedAt == 0L ||
@@ -727,21 +741,25 @@ class RemoteState(
                 else -> s
             }
         }
-        fire("playpause") { snap ->
+        if (store.selectedSource == Source.VLC) {
+            queueVlcItem("playpause", s, "command=pl_pause", if (s?.playing == true) "pause" else "resume")
+            return
+        }
+        fire("playpause") { _ ->
             if (store.selectedSource == Source.ZEPHYR) {
                 if (s?.playing == true) ZephyrClient.pause(zt())
                 else ZephyrClient.resume(zt())
-            } else snap.withVlc { h, p, w -> Vlc.togglePause(h, p, w) }
+            }
         }
     }
-    fun toggleFullscreen() = fire("fullscreen") { snap ->
-        if (store.selectedSource == Source.ZEPHYR)
-            ZephyrClient.fullscreen(zt(), !(status?.fullscreen ?: false))
-        else snap.withVlc { h, p, w -> Vlc.toggleFullscreen(h, p, w) }
+    fun toggleFullscreen() {
+        if (store.selectedSource == Source.VLC) queueVlcItem("fullscreen", status, "command=fullscreen")
+        else fire("fullscreen") { _ -> ZephyrClient.fullscreen(zt(), !(status?.fullscreen ?: false)) }
     }
     fun skip(seconds: Int) {
         val current = status
-        if (store.selectedSource == Source.ZEPHYR && current == null) return
+        if (store.selectedSource == Source.VLC) { queueVlcItem("skip", current, Vlc.relativeSeekCommand(seconds)); return }
+        if (current == null) return
         var zephyrTarget = 0L
         if (store.selectedSource == Source.ZEPHYR) {
             // Length 0/unknown must not pin the target to 0 (teardown B2).
@@ -751,18 +769,12 @@ class RemoteState(
             // the same point; the poll corrects within about a second (teardown B1).
             status = current.copy(timeSec = zephyrTarget)
         }
-        fire("skip") { snap ->
-            if (store.selectedSource == Source.ZEPHYR)
-                ZephyrClient.seek(zt(), zephyrTarget)
-            else snap.withVlc { h, p, w -> Vlc.skip(h, p, w, seconds) }
-        }
+        fire("skip") { _ -> ZephyrClient.seek(zt(), zephyrTarget) }
     }
     fun seekTo(seconds: Long) {
         if (BuildConfig.DEBUG) Log.i("BMSeek", "seekTo seconds=$seconds")
-        fire("seek") { snap ->
-            if (store.selectedSource == Source.ZEPHYR) ZephyrClient.seek(zt(), seconds)
-            else snap.withVlc { h, p, w -> Vlc.seekTo(h, p, w, seconds) }
-        }
+        if (store.selectedSource == Source.VLC) queueVlcItem("seek", status, "command=seek&val=${seconds.coerceAtLeast(0)}")
+        else fire("seek") { _ -> ZephyrClient.seek(zt(), seconds) }
     }
 
     fun volumeStep(up: Boolean) {
@@ -803,6 +815,7 @@ class RemoteState(
             }
             return
         }
+        val mixer = store.folderPickerRecord() ?: return
         val s = status
         if (muted) {
             // Restore-then-step: unmute to where we were, then one step from there.
@@ -810,14 +823,14 @@ class RemoteState(
             muted = false
             val next = (base + if (up) Vlc.VOLUME_STEP else -Vlc.VOLUME_STEP).coerceIn(0, Vlc.VOLUME_100)
             status?.let { status = it.copy(volumeRaw = next) }
-            fire("volume") { snap -> snap.withVlc { h, p, w -> Vlc.setVolume(h, p, w, next) } }
+            fire("volume") { if (store.pairingGeneration == mixer.second) Vlc.setVolumeHeld(mixer.first, next) }
         } else {
             val cur = s?.volumeRaw ?: return
             val next = (cur + if (up) Vlc.VOLUME_STEP else -Vlc.VOLUME_STEP).coerceIn(0, Vlc.VOLUME_100)
             // Echo the tap on the row right away - with the PC unreachable the poll can't
             // do it, and a tap that changes nothing feels dead. The next good poll overwrites.
             status = s.copy(volumeRaw = next)
-            fire("volume") { snap -> snap.withVlc { h, p, w -> Vlc.setVolume(h, p, w, next) } }
+            fire("volume") { if (store.pairingGeneration == mixer.second) Vlc.setVolumeHeld(mixer.first, next) }
         }
     }
 
@@ -837,14 +850,15 @@ class RemoteState(
             fire("mute") { snap -> snap.withHelper { h, p, t -> HelperClient.volumeMute(h, p, t, next) } }
             return
         }
+        val mixer = store.folderPickerRecord() ?: return
         if (muted) {
             muted = false
             val back = preMuteRaw.coerceIn(1, Vlc.VOLUME_100)
-            fire("volume") { snap -> snap.withVlc { h, p, w -> Vlc.setVolume(h, p, w, back) } }
+            fire("volume") { if (store.pairingGeneration == mixer.second) Vlc.setVolumeHeld(mixer.first, back) }
         } else {
             preMuteRaw = (status?.volumeRaw ?: Vlc.VOLUME_100 / 2).coerceIn(1, Vlc.VOLUME_100 * 2)
             muted = true
-            fire("volume") { snap -> snap.withVlc { h, p, w -> Vlc.setVolume(h, p, w, 0) } }
+            fire("volume") { if (store.pairingGeneration == mixer.second) Vlc.setVolumeHeld(mixer.first, 0) }
         }
     }
 
@@ -971,8 +985,11 @@ class RemoteState(
         }
     }
     fun loadSubtitleFile(file: HelperClient.SubtitleFile) {
+        if (store.selectedSource == Source.VLC && foreignPlayback) return
         if (store.selectedSource != Source.VLC) return
         reconcileSubtitleWarnings()
+        val tappedItem = status?.takeUnless { it.suppressPlayback } ?: return
+        val tapStamp = tappedItem.tapStamp ?: return
         val folder = subtitleFolder ?: return
         // The file names an entry in the DISPLAYED listing, so the binding generation is
         // the listing's ORIGIN, never a fresh tap capture: an off-Main writer landing
@@ -1006,7 +1023,7 @@ class RemoteState(
                 val warningKey = subtitleWarningKeyFor(token)
                 journalId = beginSubtitleMutation(folder.mediaId,warningKey,true)
                 if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
-                val loaded = HelperClient.loadSubtitle(host, port, token, folder.mediaId, file.id, record)
+                val loaded = HelperClient.loadSubtitle(host, port, token, folder.mediaId, file.id, record, tapStamp)
                 finishSubtitleMutation(journalId,false)
                 val refreshed = if (loaded && isCurrent()) try { HelperClient.subtitleFiles(host, port, token, record) } catch (_: Exception) { null } else null
                 scope.launch {
@@ -1025,10 +1042,15 @@ class RemoteState(
                         subtitleMutationLoading = false
                     }
                 }
-            } catch (_: HelperClient.SubtitleRejected) {
+            } catch (rejection: HelperClient.SubtitleRejected) {
                 finishSubtitleMutation(journalId,false)
                 scope.launch { if (isCurrent() && request == subtitleRequest) {
-                    subtitleMutationError = "That subtitle selection changed. Refresh the list and try again."
+                    subtitleMutationError = when {
+                        rejection.partial -> "VLC added the subtitle, but the track was not selected. Refresh the list before trying again."
+                        rejection.status == 422 -> "VLC rejected its password. Refresh the connection before trying again."
+                        rejection.status == 503 -> "VLC is temporarily unavailable. No subtitle change was sent."
+                        else -> "That subtitle selection changed. Refresh the list and try again."
+                    }
                     subtitleMutationLoading = false
                 } }
             } catch (_: Exception) {
@@ -1049,11 +1071,14 @@ class RemoteState(
     }
 
     fun pickSubtitle(trackId: Int) {
+        if (store.selectedSource == Source.VLC && foreignPlayback) return
         if (store.selectedSource == Source.ZEPHYR) {
             pickedSubtitle = trackId
             fireSubtitle(subtitleRequest) { _ -> ZephyrClient.captions(zt(), trackId) }
             return
         }
+        val tappedItem = status?.takeUnless { it.suppressPlayback } ?: return
+        val tapStamp = tappedItem.tapStamp ?: return
         reconcileSubtitleWarnings()
         subtitleRequest++
         subtitleMutationLoading = false
@@ -1087,7 +1112,8 @@ class RemoteState(
                 val warningKey = subtitleWarningKeyFor(token)
                 val currentMedia = try { HelperClient.subtitleMedia(host, port, token, record) } catch (_: HelperClient.MissingRoute) { null }
                 if (trackId != -1 && mediaId != null && currentMedia != null && mediaId != currentMedia) throw HelperClient.SubtitleRejected("movie changed")
-                dispatchedMedia = currentMedia ?: mediaId
+                if (currentMedia.isNullOrBlank()) throw HelperClient.SubtitleRejected("update the PC helper and refresh the movie")
+                dispatchedMedia = currentMedia
                 try { journalId = beginSubtitleMutation(dispatchedMedia,warningKey) }
                 catch (_: HelperClient.SubtitleRejected) {
                     // Existing track controls remain usable when history storage is
@@ -1100,15 +1126,8 @@ class RemoteState(
                 }
                 if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
                 dispatched = true
-                if (currentMedia == null || !HelperClient.selectSubtitle(host, port, token, trackId, currentMedia, record)) {
-                    if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
-                    if (HelperClient.screenIsDark(host, port, token, record)) {
-                        if (isCurrent()) HelperClient.wakeDisplay(host, port, token, record)
-                        throw HelperClient.SubtitleRejected("wake only")
-                    }
-                    if (!isCurrent()) throw HelperClient.SubtitleRejected("pairing or source changed")
-                    Vlc.setSubtitleTrackHeld(record, trackId)
-                }
+                if (!HelperClient.selectSubtitle(host, port, token, trackId, currentMedia, record, tapStamp))
+                    throw HelperClient.SubtitleRejected("update the PC helper and try again")
                 finishSubtitleMutation(journalId,false)
                 scope.launch {
                     if (isCurrent() && request == subtitleRequest) {
@@ -1120,10 +1139,15 @@ class RemoteState(
                         subtitleMutationLoading=false
                     }
                 }
-            } catch (_: HelperClient.SubtitleRejected) {
+            } catch (rejection: HelperClient.SubtitleRejected) {
                 finishSubtitleMutation(journalId,false)
                 scope.launch { if (isCurrent() && request == subtitleRequest) {
-                    subtitleMutationError = "The movie or subtitle selection changed. Try again."
+                    subtitleMutationError = when {
+                        rejection.partial -> "VLC added the subtitle, but the track was not selected. Refresh the list before trying again."
+                        rejection.status == 422 -> "VLC rejected its password. Refresh the connection before trying again."
+                        rejection.status == 503 -> "VLC is temporarily unavailable. No subtitle change was sent."
+                        else -> "The movie or subtitle selection changed. Try again."
+                    }
                     subtitleMutationLoading = false
                 } }
             } catch (_: Exception) {
