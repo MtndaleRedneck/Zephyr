@@ -110,6 +110,7 @@ internal static class Movies
             if (ask != null)
                 return CoordinatedVlc.NotSent(200, JsonSerializer.Serialize(new { ask = new { position = ask.Value.position, length = ask.Value.length } }));
         }
+
         return await CoordinatedVlc.Run(httpPort, httpPassword, async (scope, ct) =>
         {
             var incarnation = CoordinatedVlc.Incarnation(httpPort);
@@ -117,15 +118,112 @@ internal static class Movies
             if (live.status == 422) return CoordinatedVlc.NotSent(live.status, live.body);
             if (incarnation == null && live.status == 200)
                 return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC listener identity unavailable\"}");
-            var before = incarnation == null ? null : await CoordinatedVlc.ReadItem(httpPort, httpPassword, ct);
-            if (incarnation != null && before == null)
+            // The pre-dispatch baseline is captured in the startup phase, bound to the receiver
+            // readiness proved - never from the entry snapshot, which can name a dead instance.
+            CoordinatedVlc.Item? before = null;
+            // The dispatch intent is journaled before any side effect. The item key derives from
+            // the file and the effective password, so the password is pinned up front under the
+            // launch/write exclusion; a rotation landing mid-flight fails the play closed below,
+            // before any side effect, instead of splitting identity across password epochs.
+            string playPassword;
+            lock (VlcRotation.LaunchWriteMutex) { playPassword = VlcSetup.EffectivePassword() ?? httpPassword; }
+            var playUri = new Uri(Path.GetFullPath(file)).AbsoluteUri;
+            var playKey = VlcRelay.ItemKey(playUri, playPassword);
+            if (playKey == null) return PlaybackCoordination.PlaybackLane.Unavailable;
+            // The verify step publishes the post-start receiver here so the play phase binds the
+            // verified identity, never the pre-start capture (which is null on a cold start).
+            // readyAs binds readiness evidence to the same receiver verify must reproduce.
+            string? verified = null;
+            string? readyAs = null;
+            string? launchedAs = null;
+            return await scope.StartupThenPlayback(async (deadline, markLaunched) =>
             {
-                return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC state unavailable\"}");
-            }
-            return await scope.Dispatch(incarnation, null, async deadline =>
+                // Startup phase: a bare launch only from a COLD admission (an entry-bound,
+                // phase-3 record stays read-only) and only on PROVEN absence (relay unreachable
+                // AND no vlc process) - an unknown identity read is never treated as absence. Readiness
+                // binds the answering listener's identity into readyAs; verify must reproduce the
+                // same receiver before the play dispatch. A later admission observes the journaled
+                // record and never replays it.
+                var launched = false;
+                for (;;)
+                {
+                    deadline.ThrowIfCancellationRequested();
+                    var st = await VlcRelay.Forward(httpPort, httpPassword, new VlcRelay.Checked("status.json", ""), deadline);
+                    // A refusal after a possible dispatch never settles the journal; it stays for
+                    // observation while the typed refusal still reaches the caller.
+                    if (st.status == 422) return new PlaybackCoordination.PlaybackLane.Result(st.status, st.body, false);
+                    if (st.status == 200)
+                    {
+                        // Two consecutive identical identity reads close the window where the
+                        // listener swaps between the 200 and the read; verify then binds readyAs.
+                        readyAs = CoordinatedVlc.Incarnation(httpPort);
+                        // Live readiness must match the recorded launched process when a launch
+                        // occurred; otherwise any answering listener's identity binds.
+                        if (readyAs != null && (launchedAs == null || readyAs == launchedAs) &&
+                            CoordinatedVlc.Incarnation(httpPort) == readyAs)
+                            return CoordinatedVlc.NotSent(200, "{\"ok\":true}");
+                    }
+                    if (!launched && incarnation == null && st.body.Contains("vlc unreachable") && CoordinatedVlc.Incarnation(httpPort) == null &&
+                        Process.GetProcessesByName("vlc").Length == 0)
+                    {
+                        lock (VlcRotation.LaunchWriteMutex)
+                        {
+                            // The lock wait is synchronous; the deadline is rechecked at the actual
+                            // side-effect boundary, after the wait, and proven absence is reconfirmed.
+                            if (deadline.IsCancellationRequested) return PlaybackCoordination.PlaybackLane.Unavailable;
+                            if (CoordinatedVlc.Incarnation(httpPort) == null && Process.GetProcessesByName("vlc").Length == 0)
+                            {
+                                launched = true;
+                                var startPsi = new ProcessStartInfo { FileName = vlc, UseShellExecute = false };
+                                startPsi.ArgumentList.Add("--extraintf=http");
+                                startPsi.ArgumentList.Add("--http-host=" + BindAddress(bindTo));
+                                startPsi.ArgumentList.Add("--http-port=" + httpPort);
+                                startPsi.ArgumentList.Add("--http-password=" + httpPassword);
+                                startPsi.ArgumentList.Add("--one-instance");
+                                startPsi.ArgumentList.Add("--qt-continue=0");
+                                try
+                                {
+                                    using var shell = Process.Start(startPsi);
+                                    // Bind the startup record to the launched process the instant
+                                    // the launch takes effect, so recovery settles only against it.
+                                    if (shell == null)
+                                // A start without a handle can still have spawned: stop here, before
+                                // file dispatch, rather than fall through as if nothing happened.
+                                return PlaybackCoordination.PlaybackLane.Unavailable;
+                            if (shell != null)
+                            {
+                                launchedAs = CoordinatedVlc.ProcessIdentity(shell);
+                                // A launch whose identity was NOT durably recorded stops here, before
+                                // file dispatch: the startup record cannot prove what happened.
+                                if (!markLaunched(launchedAs)) return PlaybackCoordination.PlaybackLane.Unavailable;
+                            }
+                                }
+                                catch (Exception) { return Fail(500, "launch failed", "VLC could not be started on this PC."); }
+                            }
+                        }
+                    }
+                    await Task.Delay(250, deadline);
+                }
+            },
+            deadline =>
             {
-                if (CoordinatedVlc.Incarnation(httpPort) != incarnation)
-                    return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC process changed\"}");
+                var cur = CoordinatedVlc.Incarnation(httpPort);
+                return Task.FromResult(verified = cur != null && cur == readyAs ? cur : null);
+            },
+            playKey,
+            entryIncarnation: incarnation,
+            baseline: async ct =>
+            {
+                // The authenticated observation is read from the VERIFIED receiver, after
+                // verification and before the playback journal record is created; a failed read
+                // is a missing observation (null), never a confirmed empty.
+                var observed = await CoordinatedVlc.ReadItem(httpPort, httpPassword, ct);
+                if (observed == null) return null;
+                before = observed;
+                return (observed is { Playing: true } ? observed.Key : "", observed is { Playing: true } ? observed.Id : null);
+            },
+            play: async deadline =>
+            {
                 deadline.ThrowIfCancellationRequested();
                 // One launch/write exclusion with the rotation pass (lock order: LaunchWriteMutex >
                 // ConfigSaveLock; a lock{} block compiles to try/finally, so the mutex always releases).
@@ -134,6 +232,9 @@ internal static class Movies
                 // password and the timed pass keeps converging.
                 lock (VlcRotation.LaunchWriteMutex)
                 {
+                    // The deadline is rechecked at the top of the lock: the rotation apply below is
+                    // itself a side effect and must not run on an expired admission.
+                    if (deadline.IsCancellationRequested) return PlaybackCoordination.PlaybackLane.Unavailable;
                     try
                     {
                         var (t, landed, gen) = VlcRotation.SnapshotCommitted();
@@ -149,6 +250,9 @@ internal static class Movies
                         Program.Log("VLC password-change inline attempt failed (" + ex.GetType().Name + ").");
                     }
                     httpPassword = VlcSetup.EffectivePassword() ?? httpPassword;
+                    // A rotation committed after the intent was journaled: no side effect has run
+                    // yet, so fail closed and let the journaled intent settle by observation.
+                    if (httpPassword != playPassword) return PlaybackCoordination.PlaybackLane.Unavailable;
                     // ArgumentList, never string concatenation: a quote in the VLC password must not
                     // become extra VLC options.
                     var psi = new ProcessStartInfo { FileName = vlc, UseShellExecute = false };
@@ -170,7 +274,7 @@ internal static class Movies
                     }
                     try
                     {
-                        if (deadline.IsCancellationRequested || CoordinatedVlc.Incarnation(httpPort) != incarnation)
+                        if (deadline.IsCancellationRequested || verified == null || CoordinatedVlc.Incarnation(httpPort) != verified)
                             return CoordinatedVlc.NotSent(503, "{\"error\":\"VLC changed or launch expired\"}");
                         using var started = Process.Start(psi) ?? throw new InvalidOperationException("VLC launch did not start a process");
                     }
@@ -182,15 +286,23 @@ internal static class Movies
                     }
 
                 }
-                var uri = new Uri(Path.GetFullPath(file)).AbsoluteUri;
-                var key = VlcRelay.ItemKey(uri, httpPassword);
-                if (key == null || !await CoordinatedVlc.AwaitItem(httpPort, httpPassword, key, before, incarnation, deadline))
+                if (!await CoordinatedVlc.AwaitItem(httpPort, httpPassword, playKey, before, verified, deadline))
+                {
+                    // Optional post-send probe, only while lane budget remains (AwaitItem returns
+                    // false on deadline, so this usually skips): never extends the helper's
+                    // deadline past the caller's, and a refusal here never settles the journal.
+                    if (!deadline.IsCancellationRequested)
+                    {
+                        var refusal = await VlcRelay.Forward(httpPort, httpPassword, new VlcRelay.Checked("status.json", ""), deadline);
+                        if (refusal.status == 422) return new PlaybackCoordination.PlaybackLane.Result(refusal.status, refusal.body, false);
+                    }
                     return PlaybackCoordination.PlaybackLane.Unavailable;
+                }
                 if (resume == false) ResumeTracker.Clear(file);
                 ResumeTracker.NoteLaunch(httpPort, httpPassword);
                 return CoordinatedVlc.NotSent(200, "{\"ok\":true}");
             });
-        });
+        }, TimeSpan.FromMilliseconds(9000));
     }
 
     /// <summary>VLC's web interface listens on this PC only. The phone controls VLC through the helper's
