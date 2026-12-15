@@ -223,9 +223,11 @@ class SubtitleClientTest {
             val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
             try {
                 val remote=RemoteState(ctx,store,scope)
+                // Establish the verified item and its tap stamp before the first listing;
+                // the first real identity can clear a listing fetched before it.
+                withContext(Dispatchers.Main){remote.pollOnce()}
                 withContext(Dispatchers.Main){remote.refreshSubtitleFiles()}
                 awaitCondition(){remote.subtitleFolder!=null}
-                withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=2800
                 withContext(Dispatchers.Main){remote.pickSubtitle(1)}
                 awaitCondition(){stub.requests.any{it.startsWith("POST /subtitles/select")}}
