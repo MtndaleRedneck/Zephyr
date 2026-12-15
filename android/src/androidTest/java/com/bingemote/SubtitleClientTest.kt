@@ -262,12 +262,15 @@ class SubtitleClientTest {
             val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
             try {
                 val remote=RemoteState(ctx,store,scope)
-                // The redesign discards a folder listing whose captured pairing generation is
-                // bumped mid-flight, and RemoteState init publishes the pairing tuple async
-                // (PairingPublication.version++ on every publication): a refresh started before
-                // that publication lands always loses. Wait for the generation to hold steady
-                // across two reads, then retry the refresh until the listing actually lands -
-                // still fails if it never lands after quiescence.
+                // Order matters twice over. (1) The verified status must be in BEFORE the folder
+                // refresh: the redesign wipes a just-landed folder when a poll first establishes
+                // the media identity ("a new video clears the remembered subtitle pick",
+                // RemoteState.kt:514-525), so refreshing before the first poll loses the listing
+                // to the poll, every time. (2) The redesign discards a folder listing whose
+                // captured pairing generation is bumped mid-flight, and RemoteState init
+                // publishes the pairing tuple async (PairingPublication.version++ on every
+                // publication): refresh only after the generation holds steady across two reads.
+                withContext(Dispatchers.Main){remote.pollOnce()}
                 val quietBy=System.currentTimeMillis()+8000
                 while(System.currentTimeMillis()<quietBy){
                     val g0=withContext(Dispatchers.Main){store.pairingGeneration}
@@ -288,7 +291,6 @@ class SubtitleClientTest {
                     }catch(e:Exception){"threw ${e.javaClass.simpleName}: ${e.message?.take(100)}"}
                     fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] fileError=${remote.subtitleFileError} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
                 }
-                withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=700;stub.failLoadOnly=true
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}
                 delay(200)
@@ -323,12 +325,15 @@ class SubtitleClientTest {
             val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
             try{
                 val remote=RemoteState(ctx,store,scope)
-                // The redesign discards a folder listing whose captured pairing generation is
-                // bumped mid-flight, and RemoteState init publishes the pairing tuple async
-                // (PairingPublication.version++ on every publication): a refresh started before
-                // that publication lands always loses. Wait for the generation to hold steady
-                // across two reads, then retry the refresh until the listing actually lands -
-                // still fails if it never lands after quiescence.
+                // Order matters twice over. (1) The verified status must be in BEFORE the folder
+                // refresh: the redesign wipes a just-landed folder when a poll first establishes
+                // the media identity ("a new video clears the remembered subtitle pick",
+                // RemoteState.kt:514-525), so refreshing before the first poll loses the listing
+                // to the poll, every time. (2) The redesign discards a folder listing whose
+                // captured pairing generation is bumped mid-flight, and RemoteState init
+                // publishes the pairing tuple async (PairingPublication.version++ on every
+                // publication): refresh only after the generation holds steady across two reads.
+                withContext(Dispatchers.Main){remote.pollOnce()}
                 val quietBy=System.currentTimeMillis()+8000
                 while(System.currentTimeMillis()<quietBy){
                     val g0=withContext(Dispatchers.Main){store.pairingGeneration}
@@ -349,7 +354,6 @@ class SubtitleClientTest {
                     }catch(e:Exception){"threw ${e.javaClass.simpleName}: ${e.message?.take(100)}"}
                     fail("subtitle folder never landed: source=${store.selectedSource} pickerRecord=${rec!=null} directFetch=[$direct] fileError=${remote.subtitleFileError} pairingGen=${store.pairingGeneration} warningKey=${subtitleWarningKeyFor(store.helperToken).take(8)} helperTokenBlank=${store.helperToken.isBlank()}")
                 }
-                withContext(Dispatchers.Main){remote.pollOnce()} // verified status (with the item's tap stamp) must be in before any mutation: picks/load bind to it
                 stub.delayMs=2500
                 withContext(Dispatchers.Main){remote.loadSubtitleFile(remote.subtitleFolder!!.files.single())}
                 delay(300)
