@@ -149,3 +149,6 @@
 2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	4c9e878803	4c9e878803	6a5c9ed	f68ff76	Identical per-post nonce and Android acknowledgment handling in both apps.
 2026-12-19	android:com/bingemote/MediaControls.kt	pin	1f79491fb7	c99d3b7c87	15c9803	50fab0f	Both apps scope delete evidence to issued renders, preserving newer verified Playing actions and withholding ambiguous Paused controls. Native Zephyr routing remains unchanged.
 2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	7a35a0e3ea	7a35a0e3ea	15c9803	50fab0f	Byte-identical per-card dismissal and validated newer interaction watermarks; Android queue visibility never retires a swipe.
+2026-12-19	android:com/bingemote/MediaControls.kt	pin	385349a132	bebf7377bc	32128ba	8bff3f5	Both apps retain current actions of possibly visible older renders, distinguish attempted render serials for dedupe, and reconcile Stop when a shared swipe removes controls. Zephyr native dispatch remains separate.
+2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	ec15ca4d5d	ec15ca4d5d	32128ba	8bff3f5	Identical dismiss/interaction watermark handling, including superseded swipes fencing their own older actions.
+2026-12-19	android:com/bingemote/RenderedCardActions.kt	sync	c2b520b13c	c2b520b13c	32128ba	8bff3f5	Identical bounded-by-controller retention for issued compatible row actions.
