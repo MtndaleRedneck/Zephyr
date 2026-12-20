@@ -181,6 +181,8 @@ class BarActionsTest {
             helper.start()
             HapticTickTest.seedPrefs(ctx, false, stub.port)
             HapticTickTest.pairWithHelper(Store(ctx), helper.port, "x")
+            // This standalone runner starts from the launcher, not MainActivity.
+            MediaControlsService.testVisibleDiscovery = true
             assertTrue("controls service start", ctx.startService(service) != null)
             val nm = ctx.getSystemService(NotificationManager::class.java)
             fun bar() = nm.activeNotifications.firstOrNull { it.id == 101 }?.notification
@@ -264,6 +266,7 @@ class BarActionsTest {
             assertFalse("row must not create a media token", checkNotNull(bar()).extras.containsKey("android.mediaSession"))
         } finally {
             releasePoll.countDown()
+            MediaControlsService.testVisibleDiscovery = false
             ctx.stopService(service)
             helper.stop()
             stub.stop()
