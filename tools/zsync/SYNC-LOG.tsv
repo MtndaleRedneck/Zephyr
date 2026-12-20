@@ -153,3 +153,6 @@
 2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	ec15ca4d5d	ec15ca4d5d	32128ba	8bff3f5	Identical dismiss/interaction watermark handling, including superseded swipes fencing their own older actions.
 2026-12-19	android:com/bingemote/RenderedCardActions.kt	sync	c2b520b13c	c2b520b13c	32128ba	8bff3f5	Identical bounded-by-controller retention for issued compatible row actions.
 2026-12-19	android:com/bingemote/MediaControls.kt	pin	d1445e286e	c787103010	c8455a3	940857a	Both apps retain eligible issued actions across shed updates and independently reconcile possible shared-ID cancellation; native dispatch stays separate.
+2026-12-19	android:com/bingemote/MediaControls.kt	pin	e89266a649	b862514604	cf0acf3	f183682	Same single-row Stop-first recovery, foreground item replacement, retained-frame pruning and retry reuse; native dispatch stays separate.
+2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	49abac1fba	49abac1fba	cf0acf3	f183682	Identical immutable render scoping also captures the shared-id bit for Stop-first recovery after teardown.
+2026-12-19	android:com/bingemote/RenderedCardActions.kt	sync	08e696a0ba	08e696a0ba	cf0acf3	f183682	Identical selective retirement through actual action/delete watermarks.
