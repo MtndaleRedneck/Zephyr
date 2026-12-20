@@ -1031,6 +1031,12 @@ class StreamControlsCardTest {
                 val play = device.findObject(androidx.test.uiautomator.UiSelector().description("Play"))
                 assertTrue(play.waitForExists(5000))
                 val y = play.bounds.centerY()
+                val referenceRow = ShadeFixture.row(device, "Play", packageName = ctx.packageName)
+                val referenceToggle = referenceRow.findObject(androidx.test.uiautomator.By.res("android", "expand_button"))
+                val referenceState = referenceToggle?.contentDescription?.toString() ?: "no toggle"
+                val evidence = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
+                java.io.File(evidence, "reference-state.txt").writeText(referenceState)
+                android.util.Log.i("SwipeProof", "reference positive: toggle=$referenceState row=${referenceRow.visibleBounds} y=$y flags=${card(StreamService.NOTIF_ID)?.flags}")
                 assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
                 assertTrue("the swiped control is no longer visible in the shade", device.wait(
                     androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc("Play")), 5000))
@@ -1097,7 +1103,31 @@ class StreamControlsCardTest {
             val lease = checkNotNull(sharedSwipeFrame())
             assertFalse(lease.ongoing)
             val seeksBefore = stub.commands.count { it.contains("command=seek") }
-            val play = checkNotNull(selected.findObject(androidx.test.uiautomator.By.res(ctx.packageName, "btn_play_pause").desc("Play")))
+            val toggleSelector = androidx.test.uiautomator.By.res("android", "expand_button")
+            val targetToggle = selected.findObject(toggleSelector)
+            val initialState = targetToggle?.contentDescription?.toString() ?: "no toggle"
+            val evidence = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
+            val referenceState = java.io.File(evidence, "reference-state.txt").takeIf { it.isFile }?.readText()?.trim() ?: "missing"
+            android.util.Log.i("SwipeProof", "expansion comparison: reference=$referenceState target=$initialState row=${selected.visibleBounds}")
+            val swipeRow = if (referenceState == "Expand" && initialState == "Collapse") {
+                checkNotNull(targetToggle).click()
+                val compactSelector = ShadeFixture.rowSelector("Play", ctx.packageName).hasDescendant(
+                    androidx.test.uiautomator.By.res("android", "expand_button").desc("Expand"))
+                val compact = device.wait(androidx.test.uiautomator.Until.findObject(compactSelector), 3000)
+                    ?: run {
+                        device.takeScreenshot(java.io.File(evidence, "leased.png"))
+                        device.dumpWindowHierarchy(java.io.File(evidence, "leased.xml"))
+                        error("collapse did not expose the same app's compact Play row")
+                    }
+                org.junit.Assert.assertEquals("collapsing must not replace or clear the sampled lease", lease, sharedSwipeFrame())
+                assertTrue("collapse itself must not deliver a clear", delivered.isEmpty())
+                android.util.Log.i("SwipeProof", "verified compact target: row=${compact.visibleBounds} same serial=${lease.serial}")
+                compact
+            } else {
+                android.util.Log.i("SwipeProof", "not collapsing without confirmed compact reference and expanded target")
+                selected
+            }
+            val play = checkNotNull(swipeRow.findObject(androidx.test.uiautomator.By.res(ctx.packageName, "btn_play_pause").desc("Play")))
             val y = play.visibleBounds.centerY()
             val fromX = device.displayWidth * 8 / 10
             val toX = device.displayWidth / 20
