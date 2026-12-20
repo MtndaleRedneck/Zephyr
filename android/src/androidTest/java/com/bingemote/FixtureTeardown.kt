@@ -13,6 +13,7 @@ object FixtureTeardown {
      *  left behind. Kept in ZephyrTestSeed, which owns the real save/clear protocol. */
     fun cleanup(ctx: android.content.Context) {
         MediaControlsService.testVisibleDiscovery = false
+        ctx.getSharedPreferences(SHADE_PREFS, android.content.Context.MODE_PRIVATE).edit().clear().commit()
         ZephyrTestSeed.cleanup(ctx)
     }
 
