@@ -156,3 +156,5 @@
 2026-12-19	android:com/bingemote/MediaControls.kt	pin	e89266a649	b862514604	cf0acf3	f183682	Same single-row Stop-first recovery, foreground item replacement, retained-frame pruning and retry reuse; native dispatch stays separate.
 2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	49abac1fba	49abac1fba	cf0acf3	f183682	Identical immutable render scoping also captures the shared-id bit for Stop-first recovery after teardown.
 2026-12-19	android:com/bingemote/RenderedCardActions.kt	sync	08e696a0ba	08e696a0ba	cf0acf3	f183682	Identical selective retirement through actual action/delete watermarks.
+2026-12-19	android:com/bingemote/MediaControls.kt	pin	0e6bb57a52	093a96c617	c31faa9	d78c5a2	Shared generation-scoped Stop-first phase, actual newer interaction, render-domain capacity, background replacement continuity, and fresh solo restoration; native identity/dispatch stays app-specific.
+2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	269af596ff	269af596ff	c31faa9	d78c5a2	Identical immutable stream-generation and newer real interaction scope, rejecting retired shared events before watermark mutation.
