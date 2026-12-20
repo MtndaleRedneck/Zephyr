@@ -533,6 +533,114 @@ class StreamControlsCardTest {
         }
     }
 
+    @Test fun realOwnerExitAfterTheFinalAssertionGetsOneFollowUpPhase() {
+        val stub = HapticTickTest.StatusStub().apply { state = "playing"; start() }
+        val bar = Intent(ctx, MediaControlsService::class.java)
+        val stream = Intent(ctx, StreamService::class.java)
+        var bound: StreamCoordinator.Bound? = null
+        try {
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
+            StreamService.testStopFirstSettleMs = 2400L
+            bound = runBlocking { StreamCoordinator.bind(ctx) }
+            ctx.startService(bar)
+            waitFor("shared controls posted", 15000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
+            StreamService.testEvents.removeAll { it == "stop-first-attempt" || it == "owner-exit-queued" }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { StreamService.controlsDetached() }
+            waitFor("final assertion ran while phase is still settling", 8000, { barDiag() }) {
+                StreamService.controlsReplacementBlocked() && StreamService.testEvents.count { it == "stop-first-attempt" } == 3
+            }
+            ctx.stopService(bar)
+            waitFor("actual foreground exit is queued when no assertions remain", 5000, { barDiag() }) {
+                StreamService.testEvents.contains("owner-exit-queued") && !MediaControlsService.testServiceAlive
+            }
+            waitFor("one follow-up phase restores shared Stop and settles", 15000, { barDiag() }) {
+                !StreamService.controlsReplacementBlocked() && StreamService.testEvents.count { it == "stop-first-attempt" } == 6 &&
+                    card(StreamService.NOTIF_ID)?.actions?.any { it.title.toString() == "Stop" } == true
+            }
+            assertTrue(StreamService.serving)
+        } finally {
+            StreamService.testStopFirstSettleMs = 450L
+            ctx.stopService(bar)
+            bound?.let { StreamCoordinator.release(ctx, it) }
+            ctx.stopService(stream)
+            HapticTickTest.clearPairingAndPrefs(ctx)
+            stub.stop()
+        }
+    }
+
+    @Test fun heldOldStreamFailuresCannotEnterRepairOrRetargetSuccessor() {
+        checkCrossedFailure(badAuth = false)
+        checkCrossedFailure(badAuth = true)
+    }
+
+    private fun checkCrossedFailure(badAuth: Boolean) {
+        val stub = HapticTickTest.StatusStub().apply { state = "playing"; start() }
+        val bar = Intent(ctx, MediaControlsService::class.java)
+        val stream = Intent(ctx, StreamService::class.java)
+        val held = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val repairs = java.util.concurrent.atomic.AtomicInteger()
+        val commits = java.util.concurrent.atomic.AtomicInteger()
+        var bound: StreamCoordinator.Bound? = null
+        try {
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
+            MediaControlsService.disablePeriodicPoll = true
+            bound = runBlocking { StreamCoordinator.bind(ctx) }
+            val first = StreamService.currentNotificationGeneration()
+            assertTrue(first != null)
+            ctx.startService(bar)
+            waitFor("controls discovery ready", 5000, { barDiag() }) { MediaControlsService.requestObservedPoll != null }
+            val block: () -> Unit = { held.countDown(); release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+            if (badAuth) {
+                stub.failAuth = true
+                MediaControlsService.beforeBadAuthRepair = block
+            } else {
+                stub.failStatus = true
+                MediaControlsService.beforePollFailure = block
+            }
+            MediaControlsService.badAuthRepairAdmitted = { repairs.incrementAndGet() }
+            MediaControlsService.pollCommitted = { commits.incrementAndGet() }
+            MediaControlsService.requestObservedPoll!! { finished.countDown() }
+            assertTrue("observed old-generation ${if (badAuth) "BadAuth" else "failure"}", held.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            StreamCoordinator.release(ctx, bound)
+            bound = null
+            ctx.stopService(stream)
+            waitFor("old stream fully retired", 5000, { barDiag() }) { StreamService.currentNotificationGeneration() == null }
+            bound = runBlocking { StreamCoordinator.bind(ctx) }
+            assertTrue("successor has a distinct live generation", StreamService.currentNotificationGeneration() != first)
+            release.countDown()
+            assertTrue("old attempt returned", finished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            org.junit.Assert.assertEquals("old status never entered shared pairing repair", 0, repairs.get())
+            org.junit.Assert.assertEquals("old status never committed", 0, commits.get())
+            assertFalse(controlsCardOn(StreamService.NOTIF_ID))
+            stub.failAuth = false
+            stub.failStatus = false
+            MediaControlsService.beforeBadAuthRepair = null
+            MediaControlsService.beforePollFailure = null
+            val fresh = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.requestObservedPoll!! { fresh.countDown() }
+            assertTrue(fresh.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(commits.get() == 1)
+            waitFor("fresh verified successor controls attach", 5000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
+        } finally {
+            release.countDown()
+            MediaControlsService.beforeBadAuthRepair = null
+            MediaControlsService.badAuthRepairAdmitted = null
+            MediaControlsService.beforePollFailure = null
+            MediaControlsService.pollCommitted = null
+            MediaControlsService.disablePeriodicPoll = false
+            ctx.stopService(bar)
+            bound?.let { StreamCoordinator.release(ctx, it) }
+            ctx.stopService(stream)
+            waitFor("stream and controller teardown complete before another fixture", 5000, { barDiag() }) {
+                !StreamService.serving && !MediaControlsService.testServiceAlive
+            }
+            HapticTickTest.clearPairingAndPrefs(ctx)
+            stub.stop()
+        }
+    }
+
     @Test fun oneCardNoForegroundGapAcrossTheWholeLifecycle() {
         verifyOneCard(Source.VLC)
     }
@@ -622,12 +730,19 @@ class StreamControlsCardTest {
             assertTrue("original frame is still foreground and occupies the only slot", MediaControlsService.foregroundUp &&
                 MediaControlsService.issuedFrameLimitForTest == 1 && controlsCardOn(101) && card(101)?.deleteIntent == prior)
             moved.enqueue(MockResponse().setBody(status))
+            val beforeCommit = java.util.concurrent.atomic.AtomicBoolean(false)
+            MediaControlsService.beforePollCommit = {
+                beforeCommit.set(MediaControlsService.foregroundUp && controlsCardOn(101) && card(101)?.deleteIntent == prior)
+            }
             poll()
+            assertTrue("the original cap frame remained present through moved status collection", beforeCommit.get())
+            MediaControlsService.beforePollCommit = null
             waitFor("same-item native card on the newly verified address", 5000, { barDiag() }) {
                 controlsCardOn(101) && card(101)?.deleteIntent != prior
             }
             assertTrue(MediaControlsService.testServiceAlive)
         } finally {
+            MediaControlsService.beforePollCommit = null
             ctx.stopService(bar)
             MediaControlsService.issuedFrameLimitForTest = 96
             MediaControlsService.disablePeriodicPoll = false
