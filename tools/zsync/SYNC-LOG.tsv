@@ -169,3 +169,6 @@
 2026-12-20	android:com/bingemote/MediaControls.kt	pin	df13e820ba	e3fb0c93e4	5bb1a17	1f002fa	Both anchor fresh handoff to sample collection and guard failure with exact request pairing; native source/target fences remain app-specific.
 2026-12-20	android:com/bingemote/HelperClient.kt	sync	cc3bda0347	cc3bda0347	5bb1a17	1f002fa	Matching held-record adoption and ACK wrappers use each app existing exact-record TLS request gate; no wire change.
 2026-12-20	android:com/bingemote/VlcAuthRepair.kt	sync	b0753b9f3d	b0753b9f3d	5bb1a17	1f002fa	Identical notification-specific held credential and original generation passed to existing repair session.
+2026-12-20	android:com/bingemote/MediaControls.kt	pin	a87caa5401	e614878559	c3747a7	13d35d6	Matching writer-serialized negative publication and verified Playing handoff at expiry with no repost; Zephyr native identity/dispatch stays separate.
+2026-12-20	android:com/bingemote/HelperClient.kt	sync	0df37e94a1	0df37e94a1	c3747a7	13d35d6	Same final held-generation local send admission directly before original-target adopt/ACK body.
+2026-12-20	android:com/bingemote/VlcAuthRepair.kt	sync	9962ddb03a	9962ddb03a	c3747a7	13d35d6	Identical held adoption and ACK final checks and no replay clear after displaced committed generation.

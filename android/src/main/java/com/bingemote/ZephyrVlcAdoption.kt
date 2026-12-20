@@ -88,19 +88,29 @@ internal fun prepareVlcAdoption(store: Store, expectedRecord: String?, expectedP
         override val token = held.token
         override val requestId = req
 
-        override fun persist(password: String) = ZephyrVlcAdoption.storeAdopted(
-            store.securePairStore, token, password, slot, { store.vlcAdoptRequestId },
-            { store.vlcAdoptRequestId = it }, store::commitPairing,
-            expectedRecord = held.encode(), expectedPassword = baseline, requireCurrentSlot = true,
-            exactGeneration = expectedGeneration?.let { generation -> { store.pairingGeneration == generation } },
-        )
-
+        private var committedGeneration: Long? = null
         private fun ownsLocked(password: String) =
             (store.helperPairing() as? PairedCredential.State.Secure)?.credential?.encode() == held.encode() &&
                 store.vlcPassword == password && !store.secureStoreBroken && store.vlcAdoptRequestId == slot
-        override fun ownsAck(password: String) = SecurePairSave.underWriteLock { ownsLocked(password) }
+        override fun ownsAdopt(): Boolean = SecurePairSave.underWriteLock {
+            (expectedGeneration == null || store.pairingGeneration == expectedGeneration) && ownsLocked(baseline)
+        }
+        override fun persist(password: String) = SecurePairSave.underWriteLock {
+            val saved = ZephyrVlcAdoption.storeAdopted(
+                store.securePairStore, token, password, slot, { store.vlcAdoptRequestId },
+                { store.vlcAdoptRequestId = it }, store::commitPairing,
+                expectedRecord = held.encode(), expectedPassword = baseline, requireCurrentSlot = true,
+                exactGeneration = expectedGeneration?.let { generation -> { store.pairingGeneration == generation } },
+            )
+            if (saved) committedGeneration = store.pairingGeneration
+            saved
+        }
+
+        private fun ownsCommittedLocked(password: String) =
+            (expectedGeneration == null || committedGeneration == store.pairingGeneration) && ownsLocked(password)
+        override fun ownsAck(password: String) = SecurePairSave.underWriteLock { ownsCommittedLocked(password) }
         override fun clearAck(password: String) {
-            SecurePairSave.underWriteLock { if (ownsLocked(password)) store.vlcAdoptRequestId = null }
+            SecurePairSave.underWriteLock { if (ownsCommittedLocked(password)) store.vlcAdoptRequestId = null }
         }
     }
 }
