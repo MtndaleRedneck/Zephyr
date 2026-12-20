@@ -14,8 +14,8 @@ android {
         applicationId = "com.zephyr.remote"
         minSdk = 31
         targetSdk = 34
-        versionCode = 51
-        versionName = "1.16.1"
+        versionCode = 52
+        versionName = "1.16.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
