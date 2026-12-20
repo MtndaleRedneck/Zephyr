@@ -157,6 +157,7 @@ class StreamService : Service() {
     private fun onControlsDetached(ownershipEnded: Boolean) = beginStopFirst(null, ownershipEnded)
 
     private fun onControlsLeaseEnded(serial: Long) {
+        if (com.bingemote.BuildConfig.DEBUG) com.bingemote.ShadeFixtureTrace.add("stream lease ended serial=$serial")
         if (!canAssertCard() || serial <= lastEndedControlsLease) return
         lastEndedControlsLease = serial
         // A local lease surrendered once is a distinct owner transition,
@@ -178,6 +179,7 @@ class StreamService : Service() {
             }
             return
         }
+        if (com.bingemote.BuildConfig.DEBUG) com.bingemote.ShadeFixtureTrace.add("stop phase open swipe=$swipeSerial ownerExit=$ownershipEnded")
         val trigger = when {
             swipeSerial != null -> com.bingemote.SharedStopBudget.Trigger.USER_CLEAR
             ownershipEnded -> com.bingemote.SharedStopBudget.Trigger.FOREGROUND_EXIT
@@ -199,6 +201,7 @@ class StreamService : Service() {
     }
 
     private fun finishStopFirst(newerInteraction: Boolean = false) {
+        if (com.bingemote.BuildConfig.DEBUG) com.bingemote.ShadeFixtureTrace.add("stop phase finish interaction=$newerInteraction pending=$ownerExitPending")
         val requirePlaying = stopFirstRequiresPlaying && !newerInteraction
         val followUp = ownerExitPending && !newerInteraction
         stopFirstActive = false
@@ -228,6 +231,7 @@ class StreamService : Service() {
     private fun assertStopInPhase() {
         if (stopFirstAttemptsLeft == 0) return
         stopFirstAttemptsLeft--
+        if (com.bingemote.BuildConfig.DEBUG) com.bingemote.ShadeFixtureTrace.add("stop assertion remaining=$stopFirstAttemptsLeft")
         ev("stop-first-attempt")
         if (com.bingemote.BuildConfig.DEBUG && testDropStopAssertions > 0) {
             testDropStopAssertions--

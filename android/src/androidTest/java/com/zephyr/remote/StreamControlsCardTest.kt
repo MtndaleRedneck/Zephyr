@@ -61,11 +61,13 @@ class StreamControlsCardTest {
             .executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS")
         WifiReadiness.require(ctx)
         posts.clear()
+        com.bingemote.ShadeFixtureTrace.start()
         StreamService.testForegroundActive = false
         MediaControlsService.postProbe = { playing -> posts += playing }
     }
 
     @org.junit.After fun clearProbe() {
+        com.bingemote.ShadeFixtureTrace.stop()
         MediaControlsService.postProbe = null
     }
 
@@ -125,6 +127,7 @@ class StreamControlsCardTest {
                 val pause = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.desc("Pause")), 5000)
                 ?: error("Pause button was not on the shared card")
                 val y = pause.visibleCenter.y
+                com.bingemote.ShadeFixtureTrace.add("fixture swipe y=$y")
                 assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
             }
             swipe()
@@ -218,6 +221,9 @@ class StreamControlsCardTest {
             bound = null
             stop.click()
             waitFor("visible Stop ends the actual stream", 5000, { barDiag() }) { !StreamService.serving }
+        } catch (e: Throwable) {
+            com.bingemote.ShadeFailureEvidence.record("shared-second-natural-clear")
+            throw e
         } finally {
             device.pressHome()
             MediaControlsService.includeQueuedControlsForTest = false
@@ -258,6 +264,7 @@ class StreamControlsCardTest {
             val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
             val replay = com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, intent)
             val y = shown(label).bounds.centerY()
+            com.bingemote.ShadeFixtureTrace.add("fixture swipe y=$y")
             assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
             assertTrue("the swiped control is no longer visible in the shade", device.wait(
                 androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc(label)), 5000))
@@ -316,7 +323,9 @@ class StreamControlsCardTest {
             raceDelete.send()
             assertTrue("older clear starts a phase", raceAccepted.await(5, java.util.concurrent.TimeUnit.SECONDS))
             assertTrue("Stop retry is armed before the later tap", StreamService.controlsReplacementBlocked())
+            com.bingemote.ShadeFixtureTrace.add("fixture later visible tap starts")
             ready.click()
+            com.bingemote.ShadeFixtureTrace.add("fixture later visible tap returns")
             waitFor("newer visible tap reaches the exact item and cancels pending Stop", 5000, { barDiag() }) {
                 stub.commands.count { it.contains("command=seek") } > beforeSeek && !StreamService.controlsReplacementBlocked()
             }
@@ -339,6 +348,9 @@ class StreamControlsCardTest {
                     card(StreamService.NOTIF_ID)?.actions?.any { it.title.toString() == "Stop" } == true
             }
             assertFalse(ids().contains(101))
+        } catch (e: Throwable) {
+            com.bingemote.ShadeFailureEvidence.record("shared-later-real-tap")
+            throw e
         } finally {
             device.pressHome()
             StreamService.testDropStopAssertions = 0
@@ -449,12 +461,14 @@ class StreamControlsCardTest {
             val play = device.findObject(androidx.test.uiautomator.UiSelector().description("Play"))
             assertTrue(play.waitForExists(5000))
             val y = play.bounds.centerY()
+            com.bingemote.ShadeFixtureTrace.add("fixture swipe y=$y")
             assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
             assertTrue("the swiped control is no longer visible in the shade", device.wait(
                 androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc("Play")), 5000))
             waitFor("row absent", 5000, { barDiag() }) { !controlsCardOn(StreamService.NOTIF_ID) }
             org.junit.Assert.assertEquals("no clear credited before explicit replay or recovery", beforeClear,
                 com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx))
+            com.bingemote.ShadeFixtureTrace.add("fixture drop baseline prior attempts=${StreamService.testEvents.count { it == "stop-first-attempt" }}")
             StreamService.testDropStopAssertions = 12
             StreamService.testEvents.removeAll { it == "stop-first-attempt" }
             poll()
@@ -470,6 +484,9 @@ class StreamControlsCardTest {
             assertFalse("inconclusive and the same committed Paused item cannot renew ordinary retries", StreamService.controlsReplacementBlocked())
             org.junit.Assert.assertEquals(3, StreamService.testEvents.count { it == "stop-first-attempt" })
             assertFalse(com.bingemote.PlaybackCardDismissal.isDismissed(ctx))
+        } catch (e: Throwable) {
+            com.bingemote.ShadeFailureEvidence.record("shared-ambiguous-withdrawal")
+            throw e
         } finally {
             device.pressHome()
             StreamService.testDropStopAssertions = 0
@@ -977,6 +994,7 @@ class StreamControlsCardTest {
             val pause = device.findObject(androidx.test.uiautomator.UiSelector().description("Pause"))
             assertTrue(pause.waitForExists(5000))
             val y = pause.bounds.centerY()
+            com.bingemote.ShadeFixtureTrace.add("fixture swipe y=$y")
             assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
             assertTrue("SystemUI delivered the leased row's authentic clear", delivered.await(5, java.util.concurrent.TimeUnit.SECONDS))
             waitFor("last allowed assertion has run but phase is settling", 8000, { barDiag() }) {
@@ -990,6 +1008,9 @@ class StreamControlsCardTest {
             }
             poll()
             org.junit.Assert.assertEquals(3, StreamService.testEvents.count { it == "stop-first-attempt" })
+        } catch (e: Throwable) {
+            com.bingemote.ShadeFailureEvidence.record("shared-natural-exact-clear")
+            throw e
         } finally {
             device.pressHome()
             StreamService.testStopFirstSettleMs = 450L
