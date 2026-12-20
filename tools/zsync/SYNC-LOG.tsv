@@ -152,3 +152,4 @@
 2026-12-19	android:com/bingemote/MediaControls.kt	pin	385349a132	bebf7377bc	32128ba	8bff3f5	Both apps retain current actions of possibly visible older renders, distinguish attempted render serials for dedupe, and reconcile Stop when a shared swipe removes controls. Zephyr native dispatch remains separate.
 2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	ec15ca4d5d	ec15ca4d5d	32128ba	8bff3f5	Identical dismiss/interaction watermark handling, including superseded swipes fencing their own older actions.
 2026-12-19	android:com/bingemote/RenderedCardActions.kt	sync	c2b520b13c	c2b520b13c	32128ba	8bff3f5	Identical bounded-by-controller retention for issued compatible row actions.
+2026-12-19	android:com/bingemote/MediaControls.kt	pin	d1445e286e	c787103010	c8455a3	940857a	Both apps retain eligible issued actions across shed updates and independently reconcile possible shared-ID cancellation; native dispatch stays separate.
