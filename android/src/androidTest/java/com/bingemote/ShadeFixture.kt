@@ -44,6 +44,7 @@ internal object ShadeFixture {
         // Carry it across the row, outside the left card edge.
         val start = bounds.right - (bounds.width() / 8).coerceAtLeast(12)
         val end = (bounds.left - bounds.width() / 20).coerceAtLeast(2)
+        android.util.Log.i("SwipeProof", "actual row=$bounds glyph=$glyph swipe=$start,$y->$end,$y size=${device.displayWidth}x${device.displayHeight}")
         assertTrue("horizontal drag issued on the actual notification row", device.swipe(start, y, end, y, 15))
     }
 }

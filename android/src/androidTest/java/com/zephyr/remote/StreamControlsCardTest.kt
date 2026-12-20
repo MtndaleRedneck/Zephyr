@@ -91,6 +91,27 @@ class StreamControlsCardTest {
         return n.contentView != null || (n.actions?.size ?: 0) >= 5
     }
 
+    private fun tracedShadeDisappearance(device: androidx.test.uiautomator.UiDevice,
+        tag: String, glyph: String, timeout: Long, swipe: () -> Unit): Boolean {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        fun age() = android.os.SystemClock.elapsedRealtime() - t0
+        val before = card(StreamService.NOTIF_ID)
+        val serialKey = "com.bingemote.playback_shade.RENDER_SERIAL"
+        android.util.Log.i("SwipeProof", "$tag before: flags=${before?.flags} serial=${before?.extras?.getLong(serialKey)} suppressed=${StreamService.controlsReplacementBlocked()} events=${StreamService.testEvents}")
+        swipe()
+        android.util.Log.i("SwipeProof", "$tag gesture returned after ${age()} ms")
+        val gone = device.wait(androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc(glyph)), timeout)
+        val after = card(StreamService.NOTIF_ID)
+        android.util.Log.i("SwipeProof", "$tag after ${age()} ms: glyphGone=$gone flags=${after?.flags} serial=${after?.extras?.getLong(serialKey)} custom=${after?.contentView != null} stopBlocked=${StreamService.controlsReplacementBlocked()} events=${StreamService.testEvents}")
+        if (!gone) {
+            val dir = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
+            device.takeScreenshot(java.io.File(dir, "$tag.png"))
+            java.io.File(dir, "$tag-focus.txt").writeText(device.executeShellCommand("dumpsys window windows").lineSequence().filter { it.contains("mCurrentFocus=") || it.contains("mFocusedApp=") }.joinToString("\n"))
+            device.dumpWindowHierarchy(java.io.File(dir, "$tag.xml"))
+        }
+        return gone
+    }
+
     @Test fun aSwipedSharedCardRestoresOnlyTheStreamStopWhenPaused() {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 34)
         val stub = HapticTickTest.StatusStub().apply { state = "playing"; start() }
@@ -190,9 +211,9 @@ class StreamControlsCardTest {
             assertTrue("Android snapshot still holds the earlier shared row", retainedDelete == card(StreamService.NOTIF_ID)!!.deleteIntent)
             val naturalDelete = java.util.concurrent.CountDownLatch(1)
             MediaControlsService.deleteDispositionForTest = { if (it) naturalDelete.countDown() }
-            ShadeFixture.swipeLeft(device, "Pause")
-            assertTrue("retained controls disappear from the actual shade", device.wait(
-                androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc("Pause")), 2500))
+            assertTrue("retained controls disappear from the actual shade", tracedShadeDisappearance(device, "retained", "Pause", 2500L) {
+                ShadeFixture.swipeLeft(device, "Pause")
+            })
             assertTrue("physical swipe delivers the authentic retained-row clear", naturalDelete.await(3, java.util.concurrent.TimeUnit.SECONDS))
             MediaControlsService.deleteDispositionForTest = null
             waitFor("active stream Stop is restored before any repair poll", 8000, { barDiag() }) {
@@ -467,9 +488,9 @@ class StreamControlsCardTest {
             val play = device.findObject(androidx.test.uiautomator.UiSelector().description("Play"))
             assertTrue(play.waitForExists(5000))
             val y = play.bounds.centerY()
-            assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
-            assertTrue("the swiped control is no longer visible in the shade", device.wait(
-                androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc("Play")), 5000))
+            assertTrue("the swiped control is no longer visible in the shade", tracedShadeDisappearance(device, "unanswered", "Play", 5000L) {
+                assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
+            })
             waitFor("row absent", 5000, { barDiag() }) { !controlsCardOn(StreamService.NOTIF_ID) }
             org.junit.Assert.assertEquals("no clear credited before explicit replay or recovery", beforeClear,
                 com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx))
@@ -991,9 +1012,9 @@ class StreamControlsCardTest {
             StreamService.testEvents.removeAll { it == "stop-first-attempt" || it == "owner-exit-queued" }
             device.openNotification()
             poll() // refresh the actual existing row before spending time on a gesture
-            ShadeFixture.swipeLeft(device, "Pause")
-            assertTrue("leased controls disappear from the actual shade", device.wait(
-                androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc("Pause")), 2500))
+            assertTrue("leased controls disappear from the actual shade", tracedShadeDisappearance(device, "leased", "Pause", 2500L) {
+                ShadeFixture.swipeLeft(device, "Pause")
+            })
             assertTrue("SystemUI delivered the leased row's authentic clear", delivered.await(3, java.util.concurrent.TimeUnit.SECONDS))
             waitFor("last allowed assertion has run but phase is settling", 8000, { barDiag() }) {
                 StreamService.controlsReplacementBlocked() && StreamService.testEvents.count { it == "stop-first-attempt" } == 3
