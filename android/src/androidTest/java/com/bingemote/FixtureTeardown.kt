@@ -14,6 +14,7 @@ object FixtureTeardown {
     fun cleanup(ctx: android.content.Context) {
         MediaControlsService.testVisibleDiscovery = false
         ctx.getSharedPreferences(SHADE_PREFS, android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        PlaybackCardDismissal.resetDeliveryFixture()
         ZephyrTestSeed.cleanup(ctx)
     }
 

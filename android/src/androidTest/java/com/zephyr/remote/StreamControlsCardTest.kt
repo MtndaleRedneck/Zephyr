@@ -118,8 +118,8 @@ class StreamControlsCardTest {
             poll()
             waitFor("playing controls on shared ID", 5000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
             val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
-            MediaControlsService.ignoreDeleteDeliveryForTest = true
             val priorDelete = card(StreamService.NOTIF_ID)!!.deleteIntent
+            val replayPrior = com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, priorDelete)
             fun swipe() {
                 device.openNotification()
                 val pause = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.desc("Pause")), 5000)
@@ -133,7 +133,7 @@ class StreamControlsCardTest {
                 com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx))
 
             // Recreate immediately, with no old-instance Playing repair poll and no
-            // delivered user delete yet. A new valid Playing post retires prior evidence.
+            // accepted user delete yet. A new Playing row does not prove the old callback ran.
             ctx.stopService(bar)
             waitFor("old controls ended", 5000, { barDiag() }) { !MediaControlsService.testServiceAlive }
             waitFor("ordinary detach phase ends", 5000, { barDiag() }) { !StreamService.controlsReplacementBlocked() }
@@ -143,7 +143,6 @@ class StreamControlsCardTest {
             poll()
             waitFor("new shared controls on Playing", 5000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
             assertTrue("new card has a distinct delete intent", priorDelete != card(StreamService.NOTIF_ID)!!.deleteIntent)
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
             val disposition = java.util.concurrent.atomic.AtomicReference<Boolean>()
             val received = java.util.concurrent.CountDownLatch(1)
             MediaControlsService.deleteDispositionForTest = { disposition.set(it); received.countDown() }
@@ -151,7 +150,7 @@ class StreamControlsCardTest {
             StreamService.testEvents.removeAll { it == "stop-first-attempt" }
             StreamService.testDropStopAssertions = 2
             MediaControlsService.includeQueuedControlsForTest = true
-            priorDelete.send()
+            replayPrior.send()
             assertTrue("old delete was delivered to the receiver", received.await(5, java.util.concurrent.TimeUnit.SECONDS))
             org.junit.Assert.assertEquals("old delete remains evidence about only the older card", true, disposition.get())
             assertTrue("the actual older swipe remains recorded until newer interaction", com.bingemote.PlaybackCardDismissal.isDismissed(ctx))
@@ -221,7 +220,6 @@ class StreamControlsCardTest {
             waitFor("visible Stop ends the actual stream", 5000, { barDiag() }) { !StreamService.serving }
         } finally {
             device.pressHome()
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
             MediaControlsService.includeQueuedControlsForTest = false
             StreamService.testDropStopAssertions = 0
             MediaControlsService.suppressPlayingSubmissionForTest = false
@@ -258,7 +256,7 @@ class StreamControlsCardTest {
         fun swipeWithoutDelivery(label: String): android.app.PendingIntent {
             val intent = card(StreamService.NOTIF_ID)!!.deleteIntent
             val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
-            MediaControlsService.ignoreDeleteDeliveryForTest = true
+            val replay = com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, intent)
             val y = shown(label).bounds.centerY()
             assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
             assertTrue("the swiped control is no longer visible in the shade", device.wait(
@@ -267,8 +265,7 @@ class StreamControlsCardTest {
             org.junit.Assert.assertEquals("no clear credited before explicit replay or recovery", beforeClear,
                 com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx))
 
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
-            return intent
+            return replay
         }
         try {
             device.executeShellCommand("wm dismiss-keyguard")
@@ -345,7 +342,6 @@ class StreamControlsCardTest {
         } finally {
             device.pressHome()
             StreamService.testDropStopAssertions = 0
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
             MediaControlsService.deleteDispositionForTest = null
             MediaControlsService.disablePeriodicPoll = false
             ctx.stopService(bar)
@@ -378,9 +374,8 @@ class StreamControlsCardTest {
             waitFor("controls ready", 5000, { barDiag() }) { MediaControlsService.requestObservedPoll != null }
             poll()
             waitFor("shared row exists", 5000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
-            val old = card(StreamService.NOTIF_ID)!!.deleteIntent
+            val old = com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, card(StreamService.NOTIF_ID)!!.deleteIntent)
             val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
-            MediaControlsService.ignoreDeleteDeliveryForTest = true
             device.openNotification()
             val pause = device.findObject(androidx.test.uiautomator.UiSelector().description("Pause"))
             assertTrue(pause.waitForExists(5000))
@@ -400,7 +395,6 @@ class StreamControlsCardTest {
             }
             inst.runOnMainSync { MediaControlsService.renderActionlessForTest() }
             assertFalse("cached Playing cannot migrate after stream stop", ids().contains(101))
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
             old.send()
             waitFor("durable shared clear recorded with no live stream", 5000, { barDiag() }) {
                 com.bingemote.PlaybackCardDismissal.isDismissed(ctx)
@@ -413,7 +407,6 @@ class StreamControlsCardTest {
             waitFor("only new Playing restores solo controls", 5000, { barDiag() }) { controlsCardOn(101) }
         } finally {
             device.pressHome()
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
             MediaControlsService.disablePeriodicPoll = false
             ctx.stopService(bar)
             bound?.let { StreamCoordinator.release(ctx, it) }
@@ -451,7 +444,7 @@ class StreamControlsCardTest {
             poll()
             waitFor("Paused controls on shared ID", 5000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
             val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
-            MediaControlsService.ignoreDeleteDeliveryForTest = true
+            com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, card(StreamService.NOTIF_ID)!!.deleteIntent)
             device.openNotification()
             val play = device.findObject(androidx.test.uiautomator.UiSelector().description("Play"))
             assertTrue(play.waitForExists(5000))
@@ -479,7 +472,6 @@ class StreamControlsCardTest {
             assertFalse(com.bingemote.PlaybackCardDismissal.isDismissed(ctx))
         } finally {
             device.pressHome()
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
             StreamService.testDropStopAssertions = 0
             MediaControlsService.disablePeriodicPoll = false
             ctx.stopService(bar)
@@ -920,7 +912,7 @@ class StreamControlsCardTest {
             if (byAmbiguousDisappearance) {
                 org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 34)
                 val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
-                MediaControlsService.ignoreDeleteDeliveryForTest = true
+                com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, card(StreamService.NOTIF_ID)!!.deleteIntent)
                 device.openNotification()
                 val play = device.findObject(androidx.test.uiautomator.UiSelector().description("Play"))
                 assertTrue(play.waitForExists(5000))
@@ -948,7 +940,6 @@ class StreamControlsCardTest {
             ctx.stopService(bar)
             bound?.let { StreamCoordinator.release(ctx, it) }
             ctx.stopService(stream)
-            MediaControlsService.ignoreDeleteDeliveryForTest = false
             waitFor("first variant fully retired before the next", 5000, { barDiag() }) {
                 !StreamService.serving && !MediaControlsService.testServiceAlive
             }
