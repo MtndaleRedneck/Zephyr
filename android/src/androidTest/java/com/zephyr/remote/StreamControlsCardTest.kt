@@ -98,6 +98,48 @@ class StreamControlsCardTest {
         verifyOneCard(Source.ZEPHYR)
     }
 
+    @Test fun nativeCardCannotRedirectDelayedVolumeToNewPairing() {
+        val old = TlsFakePlayer.server()
+        val replacement = TlsFakePlayer.server()
+        val ctx = this.ctx
+        val store = Store(ctx)
+        val bar = Intent(ctx, MediaControlsService::class.java)
+        val status = """{"state":"playing","title":"A fixture item","length":120,"volume":50}"""
+        val seconds = java.util.concurrent.TimeUnit.SECONDS
+        try {
+            com.bingemote.FixtureTeardown.cleanup(ctx)
+            MediaControlsService.testVisibleDiscovery = true
+            MediaControlsService.disablePeriodicPoll = true
+            store.lockScreenControls = true
+            store.selectedSource = Source.ZEPHYR
+            ZephyrTestSeed.seed(store, "127.0.0.1", old.port)
+            old.enqueue(MockResponse().setBody(status))
+            ctx.startService(bar)
+            waitFor("controls service ready", 5000) { MediaControlsService.requestObservedPoll != null }
+            val polled = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.requestObservedPoll!! { polled.countDown() }
+            assertTrue("initial native poll did not complete", polled.await(5, seconds))
+            waitFor("native controls posted", 5000) { controlsCardOn(101) }
+            org.junit.Assert.assertEquals("/control/status", old.takeRequest(5, seconds)?.path)
+            old.enqueue(MockResponse().setBody(status).setBodyDelay(2, seconds))
+            val row = card(101)!!.contentView
+            val inst = InstrumentationRegistry.getInstrumentation()
+            inst.runOnMainSync {
+                val view = row.apply(ctx, android.widget.FrameLayout(ctx))
+                assertTrue(view.findViewById<android.view.View>(com.bingemote.R.id.btn_vol_up).performClick())
+            }
+            org.junit.Assert.assertEquals("volume read used the rendered target", "/control/status", old.takeRequest(5, seconds)?.path)
+            ZephyrTestSeed.seed(store, "127.0.0.1", replacement.port)
+            org.junit.Assert.assertNull("old pairing received a delayed volume write", old.takeRequest(3, seconds))
+            org.junit.Assert.assertNull("replacement received a volume write from the old card", replacement.takeRequest(1, seconds))
+        } finally {
+            ctx.stopService(bar)
+            MediaControlsService.disablePeriodicPoll = false
+            com.bingemote.FixtureTeardown.cleanup(ctx)
+            old.shutdown(); replacement.shutdown()
+        }
+    }
+
     private fun verifyOneCard(source: Source) {
         val stub = HapticTickTest.StatusStub(); stub.start()
         HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
