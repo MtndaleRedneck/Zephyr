@@ -1096,11 +1096,30 @@ class StreamControlsCardTest {
             val selected = ShadeFixture.row(device, "Play", packageName = ctx.packageName)
             val lease = checkNotNull(sharedSwipeFrame())
             assertFalse(lease.ongoing)
-            ShadeFixture.swipeAcrossBody(device, selected)
-            assertTrue("leased controls disappear from the actual shade", device.wait(
-                androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
-            org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
-                SharedClear(lease.serial, lease.generation), delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
+            val seeksBefore = stub.commands.count { it.contains("command=seek") }
+            val play = checkNotNull(selected.findObject(androidx.test.uiautomator.By.res(ctx.packageName, "btn_play_pause").desc("Play")))
+            val y = play.visibleBounds.centerY()
+            val fromX = device.displayWidth * 8 / 10
+            val toX = device.displayWidth / 20
+            val leasedNotification = card(StreamService.NOTIF_ID)
+            android.util.Log.i("SwipeProof", "reference path $fromX,$y to $toX,$y steps=10, serial=${lease.serial} flags=${leasedNotification?.flags}")
+            try {
+                assertTrue("established right-to-left physical gesture injected", device.swipe(fromX, y, toX, y, 10))
+                assertTrue("leased controls disappear from the actual shade", device.wait(
+                    androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
+                org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
+                    SharedClear(lease.serial, lease.generation), delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
+            } catch (failure: Throwable) {
+                runCatching {
+                    val out = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
+                    device.takeScreenshot(java.io.File(out, "leased.png"))
+                    device.dumpWindowHierarchy(java.io.File(out, "leased.xml"))
+                    android.util.Log.i("SwipeProof", "reference path after: frame=${sharedSwipeFrame()} receipts=$delivered seeks=${stub.commands.count { it.contains("command=seek") }} before=$seeksBefore")
+                }
+                throw failure
+            }
+            org.junit.Assert.assertEquals("physical gesture must not send Forward or Back seek", seeksBefore,
+                stub.commands.count { it.contains("command=seek") })
             waitFor("last allowed assertion has run but phase is settling", 8000, { barDiag() }) {
                 StreamService.controlsReplacementBlocked() && StreamService.testEvents.count { it == "stop-first-attempt" } == 3
             }
@@ -1127,6 +1146,8 @@ class StreamControlsCardTest {
             assertFalse(StreamService.controlsReplacementBlocked())
             assertTrue("no second accepted clear", delivered.isEmpty())
             org.junit.Assert.assertEquals(3, StreamService.testEvents.count { it == "stop-first-attempt" })
+            org.junit.Assert.assertEquals("no delayed Forward or Back seek from the gesture", seeksBefore,
+                stub.commands.count { it.contains("command=seek") })
         } finally {
             device.pressHome()
             StreamService.testStopFirstSettleMs = 450L

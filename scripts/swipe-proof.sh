@@ -26,7 +26,7 @@ adb shell settings put global hide_error_dialogs 1
 adb shell wm size 1080x2310
 adb shell wm density 480
 failed=0
-for method in playingSharedControlsStayOrReturnAfterPhysicalSwipe unansweredOrdinaryDetachDoesNotRenewItsAttemptsOnPausedPolls aSwipedSharedCardRestoresOnlyTheStreamStopWhenPaused exactSharedClearRetiresTheLeaseBeforeAnyLaterNegative; do
+for method in sameItemVisiblePlayingOrPausedRestorationCanLoseControlsAndRestoreStopAgain exactSharedClearRetiresTheLeaseBeforeAnyLaterNegative; do
   if ! adb shell am instrument -w -r -e class "$clazz#$method" "$runner" | tee "$out/$method.txt"; then failed=1; fi
   grep -Eq '^[[:space:]]*OK \(1 test\)[[:space:]]*$' "$out/$method.txt" || failed=1
 done
