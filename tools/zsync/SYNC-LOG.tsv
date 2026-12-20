@@ -176,3 +176,4 @@
 2026-12-20	android:com/bingemote/Store.kt	pin	27f32fd8d3	7ee6cd3938	0ef8ddc	3eba500	Zephyr notification scope coordinates native record then helper pairing; BingeMote has only the existing helper pairing writer scope.
 2026-12-20	android:com/bingemote/MediaControls.kt	pin	1d5c750401	727254e071	7ed2f13	d182981	Equivalent one-shot local Playing lease withdrawal gives each real restore-then-loss its own bounded shared Stop; no implication of SystemUI receipt.
 2026-12-20	android:com/bingemote/MediaControls.kt	pin	8a784dfa7e	2983b0643c	fdfb535	541b1c7	Matching scoped shared-actionable row lease includes allowed Paused/independent mixer and is retired by its exact genuine delete; no visibility inference.
+2026-12-20	android:com/bingemote/MediaControls.kt	pin	9cde9e4742	a6982e0549	c0677b2	d66c059	Shared lease retirement performed once with action invalidation/disappearance and withdrawal; current mixer-only interaction protects its usable newer row.
