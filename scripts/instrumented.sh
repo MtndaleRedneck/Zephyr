@@ -13,6 +13,9 @@ RUNNER=androidx.test.runner.AndroidJUnitRunner
 
 adb install -r android/build/outputs/apk/debug/app-debug.apk
 adb install -r android/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+if [[ ${GITHUB_REF_NAME:-} == rc/android-notification-post-stream-diag ]]; then
+  exec bash scripts/post-stream-diagnostic.sh com.zephyr.remote.debug instrument-results com.bingemote.StubVlcTransportListener
+fi
 # Match the base rig environment (screenshots.sh): no error dialogs, tester geometry.
 # The notification-bar suites post real notifications; API 34 blocks them without the runtime grant (the BingeMote rig grants it too).
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
