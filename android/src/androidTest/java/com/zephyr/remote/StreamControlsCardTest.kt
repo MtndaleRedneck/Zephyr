@@ -641,6 +641,59 @@ class StreamControlsCardTest {
         }
     }
 
+    @Test fun admittedBadAuthNeverRepairsReplacementPairing() {
+        checkRePairDuringRepair(duringAdopt = false)
+        checkRePairDuringRepair(duringAdopt = true)
+    }
+
+    private fun checkRePairDuringRepair(duringAdopt: Boolean) {
+        val vlc = HapticTickTest.StatusStub().apply { state = "playing"; start() }
+        val original = HapticTickTest.StatusStub(com.bingemote.AutoSetupCheckTest.HelperTls.context).apply { start() }
+        val replacement = HapticTickTest.StatusStub(com.bingemote.AutoSetupCheckTest.HelperTls.context).apply { start() }
+        val bar = Intent(ctx, MediaControlsService::class.java)
+        val held = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val completed = java.util.concurrent.CountDownLatch(1)
+        val store = Store(ctx)
+        try {
+            HapticTickTest.seedPrefsPaired(ctx, false, vlc.port)
+            HapticTickTest.pairWithHelper(store, original.port, "fixture-old")
+            MediaControlsService.disablePeriodicPoll = true
+            ctx.startService(bar)
+            waitFor("old paired controller ready", 5000, { barDiag() }) { MediaControlsService.requestObservedPoll != null }
+            vlc.failAuth = true
+            val barrier: () -> Unit = { held.countDown(); release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+            if (duringAdopt) original.beforeAdoptReply = barrier
+            else MediaControlsService.badAuthRepairAdmitted = barrier
+            MediaControlsService.requestObservedPoll!! { completed.countDown() }
+            assertTrue("old repair crossed admission", held.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            HapticTickTest.pairWithHelper(store, replacement.port, "fixture-new")
+            val generation = store.pairingGeneration
+            val newRecord = store.folderPickerRecord()?.first?.encode()
+            val newSlot = store.vlcAdoptRequestId
+            assertTrue(newRecord != null)
+            release.countDown()
+            assertTrue("old repair returned", completed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            org.junit.Assert.assertEquals("successor generation cannot be invalidated by the old repair", generation, store.pairingGeneration)
+            val published = store.pairingPeek()
+            assertTrue("the same successor tuple stays published", published != null && published.endpoint.port == replacement.port &&
+                published.vlcPassword == "fixture-new")
+            assertTrue("the exact successor record is still held", newRecord == store.folderPickerRecord()?.first?.encode())
+            assertTrue("the successor password and replay slot did not change", store.vlcPassword == "fixture-new" && store.vlcAdoptRequestId == newSlot)
+            assertTrue("no adopt or ACK reaches the successor endpoint", replacement.adoptionCalls.isEmpty())
+            org.junit.Assert.assertEquals(if (duringAdopt) listOf("fetch") else emptyList<String>(), original.adoptionCalls.toList())
+        } finally {
+            release.countDown()
+            original.beforeAdoptReply = null
+            MediaControlsService.badAuthRepairAdmitted = null
+            MediaControlsService.disablePeriodicPoll = false
+            ctx.stopService(bar)
+            waitFor("controls fully stopped before the next fixture", 5000, { barDiag() }) { !MediaControlsService.testServiceAlive }
+            HapticTickTest.clearPairingAndPrefs(ctx)
+            original.stop(); replacement.stop(); vlc.stop()
+        }
+    }
+
     @Test fun oneCardNoForegroundGapAcrossTheWholeLifecycle() {
         verifyOneCard(Source.VLC)
     }
@@ -748,6 +801,75 @@ class StreamControlsCardTest {
             MediaControlsService.disablePeriodicPoll = false
             com.bingemote.FixtureTeardown.cleanup(ctx)
             runCatching { old.shutdown() }; moved.shutdown()
+        }
+    }
+
+    @Test fun stillFreshVerifiedNativeHandoffKeepsTheCompatibleFrameAtCap() {
+        val player = TlsFakePlayer.server()
+        val store = Store(ctx)
+        val bar = Intent(ctx, MediaControlsService::class.java)
+        val status = """{"state":"playing","title":"Same item","length":120,"volume":50}"""
+        val held = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val firstAt = java.util.concurrent.atomic.AtomicLong()
+        val nextAt = java.util.concurrent.atomic.AtomicLong()
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val device = androidx.test.uiautomator.UiDevice.getInstance(inst)
+        fun elapsed() = android.os.SystemClock.elapsedRealtime()
+        try {
+            com.bingemote.FixtureTeardown.cleanup(ctx)
+            MediaControlsService.testVisibleDiscovery = true
+            MediaControlsService.disablePeriodicPoll = true
+            MediaControlsService.issuedFrameLimitForTest = 1
+            store.lockScreenControls = true
+            store.selectedSource = Source.ZEPHYR
+            ZephyrTestSeed.seed(store, "127.0.0.1", player.port)
+            player.enqueue(MockResponse().setBody(status))
+            ctx.startService(bar)
+            waitFor("native discovery ready", 5000) { MediaControlsService.requestObservedPoll != null }
+            val initial = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.pollCommitted = { firstAt.set(elapsed()) }
+            MediaControlsService.requestObservedPoll!! { initial.countDown() }
+            assertTrue(initial.await(5, java.util.concurrent.TimeUnit.SECONDS) && firstAt.get() > 0)
+            waitFor("initial row at cap", 5000, { barDiag() }) { controlsCardOn(101) }
+            val frame = card(101)!!.deleteIntent
+            org.junit.Assert.assertEquals("/control/status", player.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)?.path)
+            val firstDeadline = firstAt.get() + 5000
+            Thread.sleep((firstDeadline - 1500 - elapsed()).coerceAtLeast(0))
+            player.enqueue(MockResponse().setBody(status))
+            MediaControlsService.beforePollCommit = { held.countDown(); release.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+            MediaControlsService.pollCommitted = { nextAt.set(elapsed()) }
+            val next = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.requestObservedPoll!! { next.countDown() }
+            assertTrue("complete positive native sample collected", held.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep((firstDeadline - 700 - elapsed()).coerceAtLeast(0))
+            assertTrue("old frame is still live at pre-commit handoff", MediaControlsService.foregroundUp && card(101)?.deleteIntent == frame)
+            release.countDown()
+            assertTrue("compatible sample commits before the old deadline", next.await(2, java.util.concurrent.TimeUnit.SECONDS) &&
+                nextAt.get() in 1L until firstDeadline)
+            MediaControlsService.beforePollCommit = null
+            MediaControlsService.pollCommitted = null
+            org.junit.Assert.assertEquals("/control/status", player.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)?.path)
+            Thread.sleep((firstDeadline + 150 - elapsed()).coerceAtLeast(0))
+            assertTrue("same exact frame still present after passing its prior deadline", MediaControlsService.foregroundUp && card(101)?.deleteIntent == frame)
+            player.enqueue(MockResponse().setBody(status))
+            player.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            device.openNotification()
+            val pause = device.findObject(androidx.test.uiautomator.UiSelector().description("Pause"))
+            assertTrue("old compatible Pause row is actually visible", pause.waitForExists(2500))
+            pause.click()
+            org.junit.Assert.assertEquals("/control/status", player.takeRequest(4, java.util.concurrent.TimeUnit.SECONDS)?.path)
+            org.junit.Assert.assertEquals("/control/pause", player.takeRequest(4, java.util.concurrent.TimeUnit.SECONDS)?.path)
+        } finally {
+            release.countDown()
+            device.pressHome()
+            MediaControlsService.beforePollCommit = null
+            MediaControlsService.pollCommitted = null
+            MediaControlsService.issuedFrameLimitForTest = 96
+            MediaControlsService.disablePeriodicPoll = false
+            ctx.stopService(bar)
+            com.bingemote.FixtureTeardown.cleanup(ctx)
+            player.shutdown()
         }
     }
 

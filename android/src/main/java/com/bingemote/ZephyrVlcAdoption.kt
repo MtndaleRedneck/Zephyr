@@ -7,31 +7,36 @@ internal object ZephyrVlcAdoption {
      * On a different or unreadable pairing nothing is written and a leftover request id is cleared only if it is still ours.
      * No network and no suspension under the lock. Lock order: heal monitor, then write lock; the pairing paths never take the heal monitor.
      */
-    internal fun storeAdopted(ps: SecurePairStore, token: String, pw: String, reqId: String, getReq: () -> String?, setReq: (String?) -> Unit, commit: () -> Boolean = { true }, expectedRecord: String? = null, expectedPassword: String? = null, requireCurrentSlot: Boolean = false): Boolean =
-        SecurePairSave.writerSection(ps) {   // writes the tuple's VLC password: published as one whole tuple on exit
-            val cur = try { (SecurePairSave.load(ps) as? PairedCredential.State.Secure)?.credential } catch (e: Exception) { null }
-            if (cur == null || cur.token != token) {
-                if (getReq() == reqId) setReq(null)
+    internal fun storeAdopted(ps: SecurePairStore, token: String, pw: String, reqId: String,
+                              getReq: () -> String?, setReq: (String?) -> Unit,
+                              commit: () -> Boolean = { true }, expectedRecord: String? = null,
+                              expectedPassword: String? = null, requireCurrentSlot: Boolean = false,
+                              exactGeneration: (() -> Boolean)? = null): Boolean = SecurePairSave.underWriteLock {
+        // A write section itself unpublishes and bumps generation. Reject a
+        // stale adopt before entering that section, under the same writer lock.
+        if (exactGeneration?.invoke() == false) return@underWriteLock false
+        val cur = try { (SecurePairSave.load(ps) as? PairedCredential.State.Secure)?.credential } catch (e: Exception) { null }
+        if (cur == null || cur.token != token) {
+            // Only older unbound callers may retire their orphaned replay id;
+            // a held notification repair does not touch the successor store.
+            if (!requireCurrentSlot && getReq() == reqId) setReq(null)
+            return@underWriteLock false
+        }
+        val prior = ps.vlcPassword
+        if (!ps.healthy() || (expectedRecord != null && cur.encode() != expectedRecord) ||
+            (expectedPassword != null && prior != expectedPassword) ||
+            (requireCurrentSlot && getReq() != reqId)) return@underWriteLock false
+        SecurePairSave.writerSection(ps) {
+            ps.vlcPassword = pw
+            if (commit()) true
+            else {
+                // Keep the exact replay slot for retry; rollback is best effort.
+                ps.vlcPassword = prior
+                commit()
                 false
-            } else if ((expectedRecord != null && cur.encode() != expectedRecord) ||
-                (expectedPassword != null && ps.vlcPassword != expectedPassword) ||
-                (requireCurrentSlot && getReq() != reqId)) {
-                // Another valid save may keep the token while changing the record or password.
-                // Preserve both its value and the replay slot; no ACK may follow this refusal.
-                false
-            } else {
-                val prior = ps.vlcPassword
-                ps.vlcPassword = pw
-                if (commit()) true
-                else {
-                    // Nothing may treat the new value as committed. Retain the tagged id
-                    // for a retry and do not promise a disk rollback on a failed store.
-                    ps.vlcPassword = prior
-                    commit()
-                    false
-                }
             }
         }
+    }
 
     /** After a successful ack: forget the request id only if it is still [reqId]; a newer pairing's or operation's id is never touched. */
     internal fun clearOwnRequest(ps: SecurePairStore, token: String, reqId: String, getReq: () -> String?, setReq: (String?) -> Unit) {
@@ -57,7 +62,9 @@ internal object ZephyrVlcAdoption {
         }
 }
 
-internal fun prepareVlcAdoption(store: Store, expectedRecord: String?, expectedPassword: String?, expectedToken: String?): VlcAuthRepair.Session? = SecurePairSave.underWriteLock {
+internal fun prepareVlcAdoption(store: Store, expectedRecord: String?, expectedPassword: String?, expectedToken: String?,
+                                expectedGeneration: Long? = null): VlcAuthRepair.Session? = SecurePairSave.underWriteLock {
+    if (expectedGeneration != null && store.pairingGeneration != expectedGeneration) return@underWriteLock null
     val held = (store.helperPairing() as? PairedCredential.State.Secure)?.credential ?: return@underWriteLock null
     if ((expectedToken != null && held.token != expectedToken) ||
         (expectedRecord != null && held.encode() != expectedRecord)) return@underWriteLock null
@@ -85,6 +92,7 @@ internal fun prepareVlcAdoption(store: Store, expectedRecord: String?, expectedP
             store.securePairStore, token, password, slot, { store.vlcAdoptRequestId },
             { store.vlcAdoptRequestId = it }, store::commitPairing,
             expectedRecord = held.encode(), expectedPassword = baseline, requireCurrentSlot = true,
+            exactGeneration = expectedGeneration?.let { generation -> { store.pairingGeneration == generation } },
         )
 
         private fun ownsLocked(password: String) =

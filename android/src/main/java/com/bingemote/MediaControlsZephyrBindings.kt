@@ -46,8 +46,8 @@ internal object MediaControlsPlayback {
 
     fun togglePause(store: Store) = SelectedPlayback(store).togglePause()
 
-    fun statusQuery(store: Store, source: Source, native: Store.ZephyrTarget?): MediaControlsStatusQuery {
-        val vlc = if (source == Source.VLC) store.helperVlcSnapshot() else null
+    fun statusQuery(store: Store, source: Source, native: Store.ZephyrTarget?, generation: Long): MediaControlsStatusQuery {
+        val held = if (source == Source.VLC) store.moviePlayTarget(generation) else null
         val status: () -> VlcStatus = if (source == Source.ZEPHYR) ({
             val target = native ?: throw java.io.IOException("Zephyr PC isn't paired")
             val j = com.zephyr.remote.ZephyrClient.controlStatus(target)
@@ -55,15 +55,13 @@ internal object MediaControlsPlayback {
                 j.optLong("length"), j.optInt("volume", 100).coerceIn(0, 100) * 256 / 100,
                 j.optBoolean("fullscreen"), emptyList())
         }) else ({
-            val target = checkNotNull(vlc)
-            Vlc.status(target.endpoint.host, target.vlcPort, target.vlcPassword)
+            Vlc.statusHeld(held?.record ?: throw Vlc.Unreachable("Could not reach VLC."))
         })
-        val pcToken = vlc?.endpoint?.token
         return MediaControlsStatusQuery(
             retry = source == Source.VLC,
             status = status,
             heal = {
-                store.selectedSource == Source.VLC && !pcToken.isNullOrBlank() && VlcAuthRepair.tryHealOnce(store, pcToken)
+                store.selectedSource == Source.VLC && held != null && VlcAuthRepair.healNotificationTarget(store, held, generation)
             },
         )
     }
