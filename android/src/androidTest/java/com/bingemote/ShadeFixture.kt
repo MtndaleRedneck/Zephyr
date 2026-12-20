@@ -41,9 +41,26 @@ internal object ShadeFixture {
     }
 
     fun swipeAcrossBody(device: UiDevice, glyph: String, packageName: String) =
-        swipeAcrossBody(device, row(device, glyph, packageName = packageName))
+        swipeAcrossBody(device, row(device, glyph, packageName = packageName), fromRight = glyph == "Play")
 
-    fun swipeAcrossBody(device: UiDevice, row: UiObject2) {
+    fun swipeAcrossBody(device: UiDevice, row: UiObject2, fromRight: Boolean = false) {
+        if (fromRight) {
+            val bounds = row.visibleBounds
+            val last = checkNotNull(row.findObject(By.descStartsWith("Forward "))).visibleBounds
+            val x = minOf((last.right + bounds.right) / 2, device.displayWidth * 11 / 12)
+            val y = last.centerY()
+            val expand = row.findObject(By.res("android", "expand_button"))?.visibleBounds
+            val endX = bounds.left + 3
+            check(x > last.right + 2 && x < bounds.right - 2 && y > header(row).visibleBounds.bottom &&
+                (expand == null || y > expand.bottom) && y < bounds.bottom &&
+                x - endX >= bounds.width() * 3 / 4) {
+                "No safe right gutter: row=$bounds last=$last expand=$expand start=$x,$y end=$endX"
+            }
+            android.util.Log.i("SwipeProof", "rtl start=$x,$y end=$endX,$y row=$bounds last=$last expand=$expand")
+            assertTrue("horizontal drag issued from the actual right body gutter",
+                device.swipe(x, y, endX, y, 15))
+            return
+        }
         val bounds = row.visibleBounds
         val start = bodyPoint(row)
         val endX = bounds.right - 3

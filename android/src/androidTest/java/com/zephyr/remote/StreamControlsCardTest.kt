@@ -1096,9 +1096,23 @@ class StreamControlsCardTest {
             val selected = ShadeFixture.row(device, "Play", packageName = ctx.packageName)
             val lease = checkNotNull(sharedSwipeFrame())
             assertFalse(lease.ongoing)
-            ShadeFixture.swipeAcrossBody(device, selected)
-            assertTrue("leased controls disappear from the actual shade", device.wait(
-                androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
+            try {
+                val n = card(StreamService.NOTIF_ID)
+                android.util.Log.i("SwipeProof", "lease-before serial=${lease.serial} flags=${n?.flags} hasDelete=${n?.deleteIntent != null}")
+                ShadeFixture.swipeAcrossBody(device, selected, fromRight = true)
+                assertTrue("leased controls disappear from the actual shade", device.wait(
+                    androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
+            } catch (failure: Throwable) {
+                runCatching {
+                    val out = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
+                    device.takeScreenshot(java.io.File(out, "leased.png"))
+                    device.dumpWindowHierarchy(java.io.File(out, "leased.xml"))
+                    java.io.File(out, "leased-focus.txt").writeText(device.executeShellCommand("dumpsys window | grep mCurrentFocus"))
+                    val n = card(StreamService.NOTIF_ID)
+                    android.util.Log.i("SwipeProof", "lease-after flags=${n?.flags} frame=${sharedSwipeFrame()} receipts=$delivered")
+                }
+                throw failure
+            }
             org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
                 SharedClear(lease.serial, lease.generation), delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
             waitFor("last allowed assertion has run but phase is settling", 8000, { barDiag() }) {
