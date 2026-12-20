@@ -145,3 +145,5 @@
 2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	5e897b4574	5e897b4574	cf0dcd7	ba8b14a	Both apps use the same explicit app-scoped durable swipe evidence.
 2026-12-19	android:com/bingemote/MediaControls.kt	pin	9862e28985	2293897b0a	efa2147	e91f060	Preserve shared transient swipe fencing on expiry/withdrawal; retire old delete cohort on a fresh Playing restore and remove suppressed Paused controls. Native route remains unchanged.
 2026-12-19	android:com/bingemote/MediaControls.kt	pin	274c580dc1	d2b2e76169	79109c3	caa2ddc	Both apps retire the old delete cohort on any successfully posted fresh Playing card, including from a replacement service. Native target routing remains Zephyr-specific.
+2026-12-19	android:com/bingemote/MediaControls.kt	pin	2ca8457cac	4697dcc721	6a5c9ed	f68ff76	Both apps await exact Android publication evidence before rotating a delete cohort. Shared pending receipt, blocked-channel precheck and tests match; Zephyr retains native target routing.
+2026-12-19	android:com/bingemote/PlaybackCardDismissal.kt	sync	4c9e878803	4c9e878803	6a5c9ed	f68ff76	Identical per-post nonce and Android acknowledgment handling in both apps.
