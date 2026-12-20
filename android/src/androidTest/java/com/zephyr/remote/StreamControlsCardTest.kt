@@ -792,6 +792,58 @@ class StreamControlsCardTest {
         }
     }
 
+    @Test fun pairingWriterWaitsUntilFinalNegativeWithdrawalIsFinished() {
+        val stub = HapticTickTest.StatusStub().apply { state = "playing"; start() }
+        val store = Store(ctx)
+        val bar = Intent(ctx, MediaControlsService::class.java)
+        val inScope = java.util.concurrent.CountDownLatch(1)
+        val allowRender = java.util.concurrent.CountDownLatch(1)
+        val writerEntered = java.util.concurrent.CountDownLatch(1)
+        val writerFinished = java.util.concurrent.CountDownLatch(1)
+        val pollFinished = java.util.concurrent.CountDownLatch(1)
+        val foregroundWhenWriterFinished = java.util.concurrent.atomic.AtomicBoolean(true)
+        var writer: Thread? = null
+        try {
+            HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
+            MediaControlsService.disablePeriodicPoll = true
+            ctx.startService(bar)
+            waitFor("initial controller ready", 5000, { barDiag() }) { MediaControlsService.requestObservedPoll != null }
+            val initial = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.requestObservedPoll!! { initial.countDown() }
+            assertTrue(initial.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            waitFor("solo row visible before negative", 5000, { barDiag() }) { controlsCardOn(101) }
+            val samePassword = store.vlcPassword
+            stub.failStatus = true
+            MediaControlsService.beforeLockedNegativeRenderForTest = {
+                inScope.countDown()
+                allowRender.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            MediaControlsService.requestObservedPoll!! { pollFinished.countDown() }
+            assertTrue("negative is held between its final check and local withdrawal", inScope.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            writer = kotlin.concurrent.thread {
+                writerEntered.countDown()
+                store.vlcPassword = samePassword
+                foregroundWhenWriterFinished.set(MediaControlsService.foregroundUp)
+                writerFinished.countDown()
+            }
+            assertTrue(writerEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse("pairing write cannot pass the scoped final effect", writerFinished.await(200, java.util.concurrent.TimeUnit.MILLISECONDS))
+            allowRender.countDown()
+            assertTrue(pollFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(writerFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertFalse("old withdrawal was already complete when the writer advanced", foregroundWhenWriterFinished.get())
+            waitFor("old solo row removed", 5000, { barDiag() }) { !ids().contains(101) }
+        } finally {
+            allowRender.countDown()
+            writer?.join(5000)
+            MediaControlsService.beforeLockedNegativeRenderForTest = null
+            MediaControlsService.disablePeriodicPoll = false
+            ctx.stopService(bar)
+            HapticTickTest.clearPairingAndPrefs(ctx)
+            stub.stop()
+        }
+    }
+
     @Test fun oneCardNoForegroundGapAcrossTheWholeLifecycle() {
         verifyOneCard(Source.VLC)
     }
@@ -972,6 +1024,77 @@ class StreamControlsCardTest {
             ctx.stopService(bar)
             com.bingemote.FixtureTeardown.cleanup(ctx)
             player.shutdown()
+        }
+    }
+
+    @Test fun nativeMoveWinningAtExpiryCannotRenewTheOldFrame() {
+        val old = TlsFakePlayer.server()
+        val moved = TlsFakePlayer.server()
+        val store = Store(ctx)
+        val bar = Intent(ctx, MediaControlsService::class.java)
+        val status = """{"state":"playing","title":"Same fixture item","length":120,"volume":50}"""
+        val heldBeforeMain = java.util.concurrent.CountDownLatch(1)
+        val releaseMainHandoff = java.util.concurrent.CountDownLatch(1)
+        val expiryAtScope = java.util.concurrent.CountDownLatch(1)
+        val releaseExpiry = java.util.concurrent.CountDownLatch(1)
+        val commits = java.util.concurrent.atomic.AtomicInteger()
+        val firstAt = java.util.concurrent.atomic.AtomicLong()
+        fun elapsed() = android.os.SystemClock.elapsedRealtime()
+        try {
+            com.bingemote.FixtureTeardown.cleanup(ctx)
+            MediaControlsService.testVisibleDiscovery = true
+            MediaControlsService.disablePeriodicPoll = true
+            MediaControlsService.issuedFrameLimitForTest = 1
+            store.lockScreenControls = true
+            store.selectedSource = Source.ZEPHYR
+            ZephyrTestSeed.seed(store, "127.0.0.1", old.port, name = "Fixture PC")
+            MediaControlsService.pollCommitted = { firstAt.set(elapsed()) }
+            old.enqueue(MockResponse().setBody(status))
+            ctx.startService(bar)
+            waitFor("native controller ready", 5000) { MediaControlsService.requestObservedPoll != null }
+            val first = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.requestObservedPoll!! { first.countDown() }
+            assertTrue(first.await(5, java.util.concurrent.TimeUnit.SECONDS) && firstAt.get() > 0)
+            waitFor("old native frame fills the cap", 5000, { barDiag() }) { controlsCardOn(101) }
+            val firstFrame = card(101)!!.deleteIntent
+            val generation = store.pairingGeneration
+            Thread.sleep((firstAt.get() + 3500 - elapsed()).coerceAtLeast(0))
+            old.enqueue(MockResponse().setBody(status))
+            MediaControlsService.pollCommitted = { commits.incrementAndGet() }
+            MediaControlsService.beforePollCommit = { heldBeforeMain.countDown(); releaseMainHandoff.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+            MediaControlsService.beforeVerifiedExpiryScopeForTest = { expiryAtScope.countDown(); releaseExpiry.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+            val ended = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.requestObservedPoll!! { ended.countDown() }
+            assertTrue("complete same-scope candidate is staged", heldBeforeMain.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("expiry reached native scope seam before taking writer locks", expiryAtScope.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            old.shutdown()
+            val move = com.bingemote.ZephyrMove.attempt(store.zephyrMovePort(),
+                discover = { listOf(com.bingemote.DiscoveredHelper("127.0.0.1", moved.port, "Fixture PC")) },
+                addressOk = { true }) as? com.bingemote.ZephyrMove.Outcome.Moved
+            assertTrue(move?.committed == true && store.zephyrTarget()?.port == moved.port)
+            assertTrue("native writer did not change helper generation", store.pairingGeneration == generation)
+            releaseExpiry.countDown()
+            releaseMainHandoff.countDown()
+            assertTrue(ended.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            org.junit.Assert.assertEquals("old native candidate never committed", 0, commits.get())
+            waitFor("old invalid frame is withdrawn, not extended by the staged sample", 5000, { barDiag() }) { !controlsCardOn(101) }
+            MediaControlsService.beforePollCommit = null
+            MediaControlsService.beforeVerifiedExpiryScopeForTest = null
+            moved.enqueue(MockResponse().setBody(status))
+            val fresh = java.util.concurrent.CountDownLatch(1)
+            MediaControlsService.requestObservedPoll!! { fresh.countDown() }
+            assertTrue(fresh.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            waitFor("fresh B publishes a distinct frame", 5000, { barDiag() }) { controlsCardOn(101) && card(101)?.deleteIntent != firstFrame }
+        } finally {
+            releaseExpiry.countDown(); releaseMainHandoff.countDown()
+            MediaControlsService.beforePollCommit = null
+            MediaControlsService.beforeVerifiedExpiryScopeForTest = null
+            MediaControlsService.pollCommitted = null
+            MediaControlsService.issuedFrameLimitForTest = 96
+            MediaControlsService.disablePeriodicPoll = false
+            ctx.stopService(bar)
+            com.bingemote.FixtureTeardown.cleanup(ctx)
+            runCatching { old.shutdown() }; moved.shutdown()
         }
     }
 

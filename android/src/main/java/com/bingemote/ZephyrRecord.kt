@@ -27,6 +27,9 @@ class ZephyrRecord<T : Any> {
         }
     }
 
+    /** A short local scope operation that excludes replacement of this record. */
+    internal fun <R> underRecordLock(block: () -> R): R = synchronized(lock) { block() }
+
     internal fun resetForTests() { synchronized(lock) { loaded = false; cache = null } }
 
     /** [block] performs the stored writes and returns the new whole value. If it throws, the record stays unloaded and the next read reloads from storage. */

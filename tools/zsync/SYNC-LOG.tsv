@@ -172,3 +172,5 @@
 2026-12-20	android:com/bingemote/MediaControls.kt	pin	a87caa5401	e614878559	c3747a7	13d35d6	Matching writer-serialized negative publication and verified Playing handoff at expiry with no repost; Zephyr native identity/dispatch stays separate.
 2026-12-20	android:com/bingemote/HelperClient.kt	sync	0df37e94a1	0df37e94a1	c3747a7	13d35d6	Same final held-generation local send admission directly before original-target adopt/ACK body.
 2026-12-20	android:com/bingemote/VlcAuthRepair.kt	sync	9962ddb03a	9962ddb03a	c3747a7	13d35d6	Identical held adoption and ACK final checks and no replay clear after displaced committed generation.
+2026-12-20	android:com/bingemote/MediaControls.kt	pin	8a51f3c658	e1540e8e73	0ef8ddc	3eba500	Both shared effect scopes include final negative withdrawal; Zephyr additionally holds its native record scope before helper pairing at observation commit and expiry.
+2026-12-20	android:com/bingemote/Store.kt	pin	27f32fd8d3	7ee6cd3938	0ef8ddc	3eba500	Zephyr notification scope coordinates native record then helper pairing; BingeMote has only the existing helper pairing writer scope.
