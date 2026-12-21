@@ -198,5 +198,12 @@ for req in com.zephyr.remote.PhonePickerGrantTest#pickerGrantListsMoviesAsApp co
   if grep -qx "$req 0" instrument-results/test-results.txt; then echo "REQUIRED PASSED: $req"; else echo "REQUIRED NOT PASSED: $req"; FAIL=1; fi
 done
 if grep -E "^com\.zephyr\.remote\.(PhonePicker|PhoneMovies)[A-Za-z]*#[A-Za-z]+ -4$" instrument-results/test-results.txt; then echo "SAF test skipped (Assume): not accepted"; FAIL=1; fi
+# Diagnostic ref and manual dispatch must both match. Other event paths
+# keep the prior suite semantics and are not considered calibration failures.
+if [[ "${GITHUB_REF:-}" == refs/heads/rc/paused-notification-proof-20261221 && "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]]; then
+  if ! bash scripts/shade-swipe-calibration.sh "$PKG" "$TESTPKG" instrument-results; then
+    FAIL=1
+  fi
+fi
 adb shell wm size reset; adb shell wm density reset
 exit $FAIL
