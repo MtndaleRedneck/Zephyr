@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   paused-compare:
-    if: github.repository == 'MtndaleRedneck/Zephyr' && github.ref_name == 'rc/android-notification-paused-gesture-control' && github.actor == github.repository_owner
+    if: github.repository == 'MtndaleRedneck/Zephyr' && github.ref_name == 'rc/android-notification-paused-stock-control' && github.actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -57,5 +57,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: paused-gesture-control-${{ matrix.label }}
+          name: paused-stock-control-${{ matrix.label }}
           path: evidence/*
