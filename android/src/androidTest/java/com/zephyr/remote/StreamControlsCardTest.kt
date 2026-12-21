@@ -1103,42 +1103,74 @@ class StreamControlsCardTest {
             val lease = checkNotNull(sharedSwipeFrame())
             assertFalse(lease.ongoing)
             val seeksBefore = stub.commands.count { it.contains("command=seek") }
-            val toggleSelector = androidx.test.uiautomator.By.res("android", "expand_button")
-            val targetToggle = selected.findObject(toggleSelector)
-            val initialState = targetToggle?.contentDescription?.toString() ?: "no toggle"
-            val evidence = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
-            val referenceState = java.io.File(evidence, "reference-state.txt").takeIf { it.isFile }?.readText()?.trim() ?: "missing"
-            android.util.Log.i("SwipeProof", "expansion comparison: reference=$referenceState target=$initialState row=${selected.visibleBounds}")
-            val swipeRow = if (referenceState == "Expand" && initialState == "Collapse") {
-                checkNotNull(targetToggle).click()
-                val compactSelector = ShadeFixture.rowSelector("Play", ctx.packageName).hasDescendant(
-                    androidx.test.uiautomator.By.res("android", "expand_button").desc("Expand"))
-                val compact = device.wait(androidx.test.uiautomator.Until.findObject(compactSelector), 3000)
-                    ?: run {
-                        device.takeScreenshot(java.io.File(evidence, "leased.png"))
-                        device.dumpWindowHierarchy(java.io.File(evidence, "leased.xml"))
-                        error("collapse did not expose the same app's compact Play row")
+            val cfg = androidx.test.uiautomator.Configurator.getInstance()
+            val previousIdle = cfg.waitForIdleTimeout
+            cfg.setWaitForIdleTimeout(100L)
+            try {
+                val requested = android.os.SystemClock.elapsedRealtime()
+                val sampleUpperBound = java.util.concurrent.atomic.AtomicLong()
+                val committed = java.util.concurrent.atomic.AtomicLong()
+                MediaControlsService.beforePollCommit = { sampleUpperBound.set(android.os.SystemClock.elapsedRealtime()) }
+                MediaControlsService.pollCommitted = { committed.set(android.os.SystemClock.elapsedRealtime()) }
+                try { poll() } finally {
+                    MediaControlsService.beforePollCommit = null
+                    MediaControlsService.pollCommitted = null
+                }
+                val sampledNoLaterThan = sampleUpperBound.get()
+                val committedAt = committed.get()
+                check(requested <= sampledNoLaterThan && sampledNoLaterThan <= committedAt && committedAt != 0L) {
+                    "fresh Paused status did not actually commit: requested=$requested sampleUpper=$sampledNoLaterThan committed=$committedAt"
+                }
+                // The service samples between request and beforePollCommit; both
+                // clocks are elapsedRealtime, and the production TTL is unchanged.
+                val earliestExpiry = requested + 5000L
+                val latestExpiry = sampledNoLaterThan + 5000L
+                val currentRow = ShadeFixture.row(device, "Play", 1000L, ctx.packageName)
+                org.junit.Assert.assertEquals("fresh poll preserved the selected Paused lease", lease, sharedSwipeFrame())
+                val play = checkNotNull(currentRow.findObject(androidx.test.uiautomator.By.res(ctx.packageName, "btn_play_pause").desc("Play")))
+                val y = play.visibleBounds.centerY()
+                val fromX = device.displayWidth * 8 / 10
+                val toX = device.displayWidth / 20
+                val start = android.os.SystemClock.elapsedRealtime()
+                val noGesture = InstrumentationRegistry.getArguments().getString("timingNoGesture") == "true"
+                android.util.Log.i("SwipeProof", "timing noGesture=$noGesture requested=$requested sampleUpper=$sampledNoLaterThan committed=$committedAt start=$start expiry=[$earliestExpiry,$latestExpiry] serial=${lease.serial} y=$y")
+                check(start < earliestExpiry - 3000L) { "setup used too much freshness before the measurement" }
+                if (noGesture) {
+                    var firstStop = 0L
+                    var lastControls = start
+                    val deadline = latestExpiry + 5000L
+                    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                        val n = card(StreamService.NOTIF_ID)
+                        val at = android.os.SystemClock.elapsedRealtime()
+                        if (n?.contentView == null && n?.actions?.any { it.title.toString() == "Stop" } == true) {
+                            firstStop = at
+                            break
+                        }
+                        if (n?.contentView != null && n.extras.getLong("com.bingemote.playback_shade.RENDER_SERIAL") == lease.serial) lastControls = at
+                        Thread.sleep(50)
                     }
-                org.junit.Assert.assertEquals("collapsing must not replace or clear the sampled lease", lease, sharedSwipeFrame())
-                assertTrue("collapse itself must not deliver a clear", delivered.isEmpty())
-                android.util.Log.i("SwipeProof", "verified compact target: row=${compact.visibleBounds} same serial=${lease.serial}")
-                compact
-            } else {
-                android.util.Log.i("SwipeProof", "not collapsing without confirmed compact reference and expanded target")
-                selected
-            }
-            val play = checkNotNull(swipeRow.findObject(androidx.test.uiautomator.By.res(ctx.packageName, "btn_play_pause").desc("Play")))
-            val y = play.visibleBounds.centerY()
-            val fromX = device.displayWidth * 8 / 10
-            val toX = device.displayWidth / 20
-            val leasedNotification = card(StreamService.NOTIF_ID)
+                    android.util.Log.i("SwipeProof", "no-gesture lastControls=$lastControls firstStop=$firstStop expiry=[$earliestExpiry,$latestExpiry] receipts=$delivered")
+                    assertTrue("controls should remain until just before the freshness boundary", lastControls >= earliestExpiry - 350L)
+                    assertTrue("Stop must not precede the earliest possible expiry", firstStop >= earliestExpiry)
+                    assertTrue("old Paused controls eventually leave the actual shade without a gesture", device.wait(
+                        androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 3000))
+                    assertTrue("expiry must not synthesize a clear receipt", delivered.isEmpty())
+                    org.junit.Assert.assertEquals("expiry sends no seek", seeksBefore, stub.commands.count { it.contains("command=seek") })
+                    return
+                }
+                val leasedNotification = card(StreamService.NOTIF_ID)
             android.util.Log.i("SwipeProof", "reference path $fromX,$y to $toX,$y steps=10, serial=${lease.serial} flags=${leasedNotification?.flags}")
             try {
                 assertTrue("established right-to-left physical gesture injected", device.swipe(fromX, y, toX, y, 10))
-                assertTrue("leased controls disappear from the actual shade", device.wait(
-                    androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
+                val receipt = delivered.poll(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                val receiptObservedAt = android.os.SystemClock.elapsedRealtime()
+                val gone = device.wait(androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 1100)
+                val sampledAt = android.os.SystemClock.elapsedRealtime()
+                android.util.Log.i("SwipeProof", "gesture receipt=$receipt receiptAt=$receiptObservedAt gone=$gone observationAt=$sampledAt earliestExpiry=$earliestExpiry noSeek=${seeksBefore == stub.commands.count { it.contains("command=seek") }}")
+                assertTrue("physical swipe was actually observed within fresh status" , sampledAt < earliestExpiry)
+                assertTrue("leased controls disappear from the actual shade", gone)
                 org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
-                    SharedClear(lease.serial, lease.generation), delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
+                    SharedClear(lease.serial, lease.generation), receipt)
             } catch (failure: Throwable) {
                 runCatching {
                     val out = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
@@ -1148,6 +1180,7 @@ class StreamControlsCardTest {
                 }
                 throw failure
             }
+            } finally { cfg.setWaitForIdleTimeout(previousIdle) }
             org.junit.Assert.assertEquals("physical gesture must not send Forward or Back seek", seeksBefore,
                 stub.commands.count { it.contains("command=seek") })
             waitFor("last allowed assertion has run but phase is settling", 8000, { barDiag() }) {

@@ -35,7 +35,7 @@ permissions:
 
 jobs:
   shared-swipe-proof:
-    if: ${{ github.repository == 'MtndaleRedneck/Zephyr' && github.actor == github.repository_owner && github.ref_name == 'rc/android-notification-v34-expand-diag' }}
+    if: ${{ github.repository == 'MtndaleRedneck/Zephyr' && github.actor == github.repository_owner && github.ref_name == 'rc/android-notification-v34-freshness-diag' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - name: Bind diagnostic overlay to exact candidate
         run: |
-          test "$(git rev-parse HEAD^)" = 7f67b55678f6c1e21556b9ad140c1e2f2830cb63
+          test "$(git rev-parse HEAD^)" = 648d837fe74d85035be044b579c61d715bba8465
           git diff --exit-code HEAD^ HEAD -- android/src/main android/build.gradle.kts
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
