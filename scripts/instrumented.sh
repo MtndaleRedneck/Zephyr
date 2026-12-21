@@ -7,6 +7,7 @@
 # 39956293965). Fresh session per class = fresh accessibility tree. This is the
 # same invocation shape scripts/screenshots.sh used in the base repo.
 set -uo pipefail
+rm -f -- instrument-results/paused-shade-proof.txt || exit 1
 PKG=com.zephyr.remote.debug
 TESTPKG=com.zephyr.remote.debug.test
 RUNNER=androidx.test.runner.AndroidJUnitRunner
@@ -115,8 +116,16 @@ for cls in $CLASSES; do
   adb shell input keyevent KEYCODE_HOME
   adb logcat -c
   RAWFLAG=""; case "$cls" in *PhonePicker*|*PhoneMovies*) RAWFLAG="-r";; esac  # raw status stream (status codes by test name) for the SAF classes only
-  adb shell am instrument -w $RAWFLAG -e class "$cls" -e wire_port "$WIRE_PORT" -e pair_code "$PAIR_CODE" -e listener com.bingemote.StubVlcTransportListener "$TESTPKG/$RUNNER" 2>&1 | tee "instrument-results/$(basename $cls).txt"
+  proof_run=""
+  proof_args=()
+  if [ "$cls" = com.zephyr.remote.StreamControlsCardTest ] && read -r proof_run < /proc/sys/kernel/random/uuid && [[ "$proof_run" =~ ^[0-9a-f-]{36}$ ]]; then
+    proof_args=(-e paused_shade_proof_run "$proof_run")
+  fi
+  adb shell am instrument -w $RAWFLAG "${proof_args[@]}" -e class "$cls" -e wire_port "$WIRE_PORT" -e pair_code "$PAIR_CODE" -e listener com.bingemote.StubVlcTransportListener "$TESTPKG/$RUNNER" 2>&1 | tee "instrument-results/$(basename $cls).txt"
   adb logcat -d -s SAFTest:I SAFTest:W HeaderGeom:I FgBindBackground:I AndroidRuntime:E >> "instrument-results/$(basename $cls).txt" 2>/dev/null || true
+  if [ "${#proof_args[@]}" -ne 0 ]; then
+    adb logcat -d -b main -v brief -s PausedShadeProof:I | grep -E '^I/PausedShadeProof[[:space:]]*\(' | grep -F "run=$proof_run " | tail -6 | tee instrument-results/paused-shade-proof.txt || true
+  fi
   sleep 2
   for f in $(adb shell ls /sdcard/zephyr-picker-*.png /sdcard/zephyr-picker-*.xml /sdcard/zephyr-autopair-*.png /sdcard/parity-saf-grant-*.png /sdcard/parity-storage-picker-*.png /sdcard/hg-*.png 2>/dev/null); do
     adb exec-out cat "$f" > "instrument-results/$(basename $f)" 2>/dev/null || true
@@ -132,8 +141,8 @@ for cls in $CLASSES; do
   if [ "$cls" = com.zephyr.remote.HostedShadeWriterLifecycleTest ]; then
     hosted_report="instrument-results/$(basename "$cls").txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_RESULT: shortMsg|Process crashed' "$hosted_report" ||
-       ! tr -d '\r' < "$hosted_report" | grep -qx 'OK (13 tests)'; then
-      echo "HOSTED-SHADE RUNTIME GATE FAIL: all 13 debug opt-in tests must pass"
+       ! tr -d '\r' < "$hosted_report" | grep -qx 'OK (14 tests)'; then
+      echo "HOSTED-SHADE RUNTIME GATE FAIL: all 14 debug opt-in tests must pass"
       FAIL=1
     fi
   fi
