@@ -3,7 +3,10 @@ package com.zephyr.remote
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Rect
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.util.Log
@@ -24,6 +27,54 @@ class PausedBaselineComparisonTest {
     @Test fun observeFreshPausedSharedRowUnderIdenticalSwipe() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
+        val mode = InstrumentationRegistry.getArguments().getString("swipeDiagnostic")
+        require(mode == "motion" || mode == "accessibility")
+        val automation = inst.uiAutomation
+        val proofDir = java.io.File(ctx.filesDir, "swipe-discriminator").apply { mkdirs() }
+        fun capture(label: String) {
+            val frame = checkNotNull(automation.takeScreenshot()) { "SystemUI frame unavailable: $label" }
+            try {
+                java.io.File(proofDir, "$label.jpg").outputStream().use { out ->
+                    check(frame.compress(Bitmap.CompressFormat.JPEG, 88, out)) { "capture failed: $label" }
+                }
+            } finally { frame.recycle() }
+        }
+        fun touchDrag(label: String, x0: Int, y: Int, x1: Int) {
+            capture("$label-before")
+            val down = SystemClock.uptimeMillis()
+            fun input(action: Int, x: Float) {
+                val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y.toFloat(), 0)
+                try {
+                    e.source = InputDevice.SOURCE_TOUCHSCREEN
+                    check(automation.injectInputEvent(e, true)) { "$label action $action rejected" }
+                } finally { e.recycle() }
+            }
+            var ended = false
+            try {
+                input(MotionEvent.ACTION_DOWN, x0.toFloat())
+                for (i in 1..16) {
+                    SystemClock.sleep(17)
+                    val x = x0 + (x1 - x0) * (i / 16f)
+                    input(MotionEvent.ACTION_MOVE, x)
+                    if (i == 8) {
+                        capture("$label-mid")
+                        Log.i("PausedCompare", "$label mid-frame captured with pointer down at $x,$y")
+                    }
+                }
+                input(MotionEvent.ACTION_UP, x1.toFloat())
+                ended = true
+            } finally {
+                if (!ended) runCatching { input(MotionEvent.ACTION_CANCEL, x1.toFloat()) }
+            }
+            SystemClock.sleep(250)
+            capture("$label-after")
+        }
+        fun dismiss(label: String, node: AccessibilityNodeInfo) {
+            val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.id
+            val offered = node.actionList.any { it.id == action }
+            val accepted = if (offered) node.performAction(action) else null
+            Log.i("PausedCompare", "$label accessibility diagnostic offered=$offered returned=$accepted")
+        }
         val device = UiDevice.getInstance(inst)
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val stub = HapticTickTest.StatusStub().apply { state = "paused"; start() }
@@ -43,10 +94,10 @@ class PausedBaselineComparisonTest {
         }
         val commitClock = AtomicLong(0)
         data class Row(val bounds: Rect, val firstAction: Rect, val lastAction: Rect, val headerBottom: Int)
-        fun currentRow(): Row? {
+        fun currentRow(): Pair<Row, AccessibilityNodeInfo>? {
             val root = inst.uiAutomation.rootInActiveWindow ?: return null
             if (root.packageName?.toString() != "com.android.systemui") return null
-            val found = mutableListOf<Row>()
+            val found = mutableListOf<Pair<Row, AccessibilityNodeInfo>>()
             var nodes = 0
             var complete = true
             fun box(n: AccessibilityNodeInfo) = Rect().also(n::getBoundsInScreen)
@@ -64,7 +115,7 @@ class PausedBaselineComparisonTest {
                     val back = data.filter { it.viewIdResourceName == "${ctx.packageName}:id/btn_rewind" && it.contentDescription?.toString()?.startsWith("Back ") == true }.singleOrNull()
                     val forward = data.filter { it.viewIdResourceName == "${ctx.packageName}:id/btn_forward" && it.contentDescription?.toString()?.startsWith("Forward ") == true }.singleOrNull()
                     val header = data.filter { it.viewIdResourceName == "android:id/app_name_text" }.singleOrNull()
-                    if (play == 1 && back != null && forward != null && header != null) found += Row(box(node), box(back), box(forward), box(header).bottom)
+                    if (play == 1 && back != null && forward != null && header != null) found += Row(box(node), box(back), box(forward), box(header).bottom) to node
                 }
             }
             walk(root, 0, null)
@@ -87,7 +138,8 @@ class PausedBaselineComparisonTest {
             val selector = ShadeFixture.rowSelector("Play", ctx.packageName)
             val initial = ShadeFixture.row(device, "Play", timeout = 5000L, packageName = ctx.packageName)
             Log.i("PausedCompare", "initial row=${initial.visibleBounds} polls=${stub.polls.get()}")
-            var stable: Row? = null
+            Log.i("PausedCompare", "diagnostic-mode=$mode")
+            var stable: Pair<Row, AccessibilityNodeInfo>? = null
             val observed = waitUntil(9000L) {
                 val snapshot = currentRow()
                 val age = SystemClock.elapsedRealtime() - commitClock.get()
@@ -95,7 +147,7 @@ class PausedBaselineComparisonTest {
                 stable != null
             }
             assertTrue("direct SystemUI row and a fresh successful periodic poll", observed)
-            val row = checkNotNull(stable)
+            val (row, pausedNode) = checkNotNull(stable)
             val startX = (row.bounds.right + row.lastAction.right) / 2
             val endX = row.bounds.left + 3
             val y = row.lastAction.centerY()
@@ -110,7 +162,7 @@ class PausedBaselineComparisonTest {
             val strike = SystemClock.elapsedRealtime()
             Log.i("PausedCompare", "paused-before key=${record.key} flags=${record.notification.flags} channel=${record.notification.channelId} rect=${row.bounds} start=$startX,$y end=$endX,$y pollAgeMs=${strike-eligibleSince}")
             assertTrue("freshness bound before swipe", strike - eligibleSince in 0..1200L)
-            assertTrue("physical gesture injected", device.swipe(startX, y, endX, y, 15))
+            if (mode == "motion") touchDrag("paused", startX, y, endX) else dismiss("paused", pausedNode)
             var firstAbsent: Long? = null
             val window = SystemClock.elapsedRealtime() + 1800L
             while (SystemClock.elapsedRealtime() < window) {
@@ -155,7 +207,23 @@ class PausedBaselineComparisonTest {
             val stockY = stockBounds.centerY()
             assertTrue("stock swipe starts in actual row body", stockBounds.contains(stockStart, stockY) && stockStart - stockEnd >= stockBounds.width() * 3 / 4)
             Log.i("PausedCompare", "stock-before key=${stockRecord.key} flags=${stockRecord.notification.flags} rect=$stockBounds start=$stockStart,$stockY end=$stockEnd,$stockY")
-            assertTrue("physical stock body swipe injected", device.swipe(stockStart, stockY, stockEnd, stockY, 15))
+            if (mode == "motion") touchDrag("stock", stockStart, stockY, stockEnd)
+            else {
+                val root = checkNotNull(automation.rootInActiveWindow)
+                check(root.packageName?.toString() == "com.android.systemui")
+                val candidates = mutableListOf<AccessibilityNodeInfo>()
+                var visits = 0
+                fun find(node: AccessibilityNodeInfo, rowOwner: AccessibilityNodeInfo?) {
+                    if (++visits > 320) return
+                    val current = if (node.viewIdResourceName == "com.android.systemui:id/expandableNotificationRow") node else rowOwner
+                    if (node.isVisibleToUser && node.text?.toString() == stockTitle && current != null) candidates += current
+                    for (i in 0 until node.childCount) node.getChild(i)?.let { find(it, current) }
+                }
+                find(root, null)
+                val exact = checkNotNull(candidates.distinct().singleOrNull()) { "exact stock row action unavailable" }
+                check(Rect().also(exact::getBoundsInScreen) == stockBounds)
+                dismiss("stock", exact)
+            }
             val stockGone = waitUntil(3000L) { nm.activeNotifications.none { it.id == stockId } && !device.hasObject(stockSelector) }
             Log.i("PausedCompare", "stock-finish reason2=${canceled(stockRecord.key, 2)} gone=$stockGone")
             if (!stockGone) nm.cancel(stockId)
@@ -169,12 +237,12 @@ class PausedBaselineComparisonTest {
             })
             // The shade stays open. Accept only a rigid vertical translation of the
             // same measured row and actions. The swipe moves with the row, not the screen.
-            var control: Row? = null
+            var control: Pair<Row, AccessibilityNodeInfo>? = null
             assertTrue("control actual SystemUI row found", waitUntil(8000L) {
                 control = currentRow()
                 control != null
             })
-            val controlRow = checkNotNull(control)
+            val (controlRow, controlNode) = checkNotNull(control)
             val controlRecord = checkNotNull(ordinary())
             Log.i("PausedCompare", "ordinary-before key=${controlRecord.key} flags=${controlRecord.notification.flags} channel=${controlRecord.notification.channelId} rect=${controlRow.bounds} back=${controlRow.firstAction} header=${controlRow.headerBottom}")
             val dy = controlRow.bounds.top - row.bounds.top
@@ -186,7 +254,7 @@ class PausedBaselineComparisonTest {
             assertTrue("both endpoints lie in the translated row", controlRow.bounds.contains(startX, controlY) &&
                 controlRow.bounds.contains(endX, controlY) && controlY > controlRow.headerBottom)
             Log.i("PausedCompare", "ordinary-swipe start=$startX,$controlY end=$endX,$controlY translatedDy=$dy")
-            assertTrue("the same within-row blank-body swipe was injected", device.swipe(startX, controlY, endX, controlY, 15))
+            if (mode == "motion") touchDrag("ordinary", startX, controlY, endX) else dismiss("ordinary", controlNode)
             val controlGone = waitUntil(4000L) { ordinary() == null && !device.hasObject(selector) }
             val controlUserClear = canceled(controlRecord.key, 2)
             assertEquals("neither custom-row swipe activated an app button", commands, stub.commands.toList())

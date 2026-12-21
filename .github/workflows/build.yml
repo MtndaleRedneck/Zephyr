@@ -5,9 +5,9 @@ permissions:
   contents: read
 jobs:
   paused-compare:
-    if: github.repository == 'MtndaleRedneck/Zephyr' && github.ref_name == 'rc/android-notification-paused-rtl-normalized' && github.actor == github.repository_owner
+    if: github.repository == 'MtndaleRedneck/Zephyr' && github.ref_name == 'rc/android-notification-paused-drag-discriminator' && github.actor == github.repository_owner
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
@@ -57,5 +57,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: paused-rtl-normalized-${{ matrix.label }}
+          name: paused-drag-discriminator-${{ matrix.label }}
           path: evidence/*
