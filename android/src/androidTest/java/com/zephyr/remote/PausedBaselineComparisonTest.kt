@@ -27,6 +27,8 @@ class PausedBaselineComparisonTest {
         val stub = HapticTickTest.StatusStub().apply { state = "paused"; start() }
         val bar = Intent(ctx, MediaControlsService::class.java)
         var bound: StreamCoordinator.Bound? = null
+        val ordinaryId = 7419
+        fun ordinary() = nm.activeNotifications.singleOrNull { it.id == ordinaryId }
         fun shared() = nm.activeNotifications.singleOrNull { it.id == StreamService.NOTIF_ID }
         fun waitUntil(ms: Long, condition: () -> Boolean): Boolean {
             val end = SystemClock.elapsedRealtime() + ms
@@ -98,10 +100,11 @@ class PausedBaselineComparisonTest {
             assertEquals("shared notification contains the fixture movie", "demo.mkv", record.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
             assertTrue("safe gesture across the actual non-action body", startX > row.bounds.left + 2 && startX < row.firstAction.left - 2 &&
                 y > row.headerBottom && y < row.bounds.bottom && endX - startX >= row.bounds.width() * 3 / 4)
+            val copy = record.notification.clone()
             val commands = stub.commands.toList()
             val eligibleSince = commitClock.get()
             val strike = SystemClock.elapsedRealtime()
-            Log.i("PausedCompare", "before key=${record.key} flags=${record.notification.flags} channel=${record.notification.channelId} rect=${row.bounds} start=$startX,$y end=$endX,$y pollAgeMs=${strike-eligibleSince}")
+            Log.i("PausedCompare", "paused-before key=${record.key} flags=${record.notification.flags} channel=${record.notification.channelId} rect=${row.bounds} start=$startX,$y end=$endX,$y pollAgeMs=${strike-eligibleSince}")
             assertTrue("freshness bound before swipe", strike - eligibleSince in 0..1200L)
             assertTrue("physical gesture injected", device.swipe(startX, y, endX, y, 15))
             var firstAbsent: Long? = null
@@ -115,9 +118,49 @@ class PausedBaselineComparisonTest {
             val after = SystemClock.elapsedRealtime()
             Log.i("PausedCompare", "observed firstAbsentMs=$firstAbsent rowAtEnd=$remaining activeAtEnd=${shared()?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)} deltaSincePollMs=${after - eligibleSince} commandsAdded=${stub.commands.size - commands.size}")
             assertEquals("fixture gesture did not click a playback action", commands, stub.commands.toList())
-            val eventLog = device.executeShellCommand("logcat -b events -d -s notification_canceled")
-            eventLog.lineSequence().filter { ctx.packageName in it }.toList().takeLast(10).forEach { Log.i("PausedCompare", it) }
+            fun canceled(key: String, reason: Int): Boolean = device.executeShellCommand("logcat -b events -d -s notification_canceled")
+                .lineSequence().any { it.contains("[$key,$reason,") }
+            Log.i("PausedCompare", "paused-finish reason2=${canceled(record.key, 2)} shade=$remaining active=${shared() != null}")
+
+            // Remove both services first. The comparator uses the same actual notification's
+            // RemoteViews, content and channel, without a foreground owner or clear veto flags.
+            // A separate id guarantees its event cannot be confused with the service cleanup.
+            MediaControlsService.pollCommitted = null
+            ctx.stopService(bar)
+            bound?.let { StreamCoordinator.release(ctx, it) }
+            bound = null
+            ctx.stopService(Intent(ctx, StreamService::class.java))
+            assertTrue("foreground services and app notifications gone before control", waitUntil(8000L) {
+                !MediaControlsService.testServiceAlive && !StreamService.serving && nm.activeNotifications.isEmpty()
+            })
+            assertTrue("old actual shade row gone before posting control", waitUntil(5000L) { !device.hasObject(selector) })
+            val clearedFlags = Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_NO_CLEAR or Notification.FLAG_ONGOING_EVENT
+            copy.flags = copy.flags and clearedFlags.inv()
+            copy.deleteIntent = null
+            nm.notify(ordinaryId, copy)
+            assertTrue("ordinary clone is posted without foreground/ongoing/no-clear flags", waitUntil(5000L) {
+                ordinary()?.notification?.let { it.channelId == record.notification.channelId && it.flags and clearedFlags == 0 } == true
+            })
+            // The shade is still open. No tap, expansion, or change of row coordinates is
+            // allowed to silently turn the control into a different gesture.
+            var control: Row? = null
+            assertTrue("control actual SystemUI row found", waitUntil(8000L) {
+                control = currentRow()
+                control != null
+            })
+            val controlRow = checkNotNull(control)
+            val controlRecord = checkNotNull(ordinary())
+            Log.i("PausedCompare", "ordinary-before key=${controlRecord.key} flags=${controlRecord.notification.flags} channel=${controlRecord.notification.channelId} rect=${controlRow.bounds} back=${controlRow.firstAction} header=${controlRow.headerBottom}")
+            assertEquals("ordinary and Paused rows have exactly the same tested geometry", row, controlRow)
+            assertTrue("the exact same blank-body swipe was injected", device.swipe(startX, y, endX, y, 15))
+            assertTrue("ordinary clone disappeared from notification manager and actual shade", waitUntil(5000L) {
+                ordinary() == null && !device.hasObject(selector)
+            })
+            assertTrue("matched SystemUI user cancellation for ordinary clone", waitUntil(3000L) { canceled(controlRecord.key, 2) })
+            assertEquals("neither swipe activated an app button", commands, stub.commands.toList())
+            Log.i("PausedCompare", "ordinary-finish reason2=true shade=false active=false")
         } finally {
+            nm.cancel(ordinaryId)
             MediaControlsService.pollCommitted = null
             MediaControlsService.disablePeriodicPoll = false
             ctx.stopService(bar)
