@@ -132,8 +132,8 @@ internal static class VlcRelay
     }
 
     /// <summary>Send a validated request to VLC on loopback. Never throws: 502 = VLC not reachable or
-    /// refused, 504 = VLC did not answer in time. VLC's own 401 is reported as 502 so the phone does not
-    /// think its helper token died.</summary>
+    /// refused, 504 = VLC did not answer in time. VLC's own 401 is reported as AuthRefusal (422),
+    /// not a helper-token 401 or 403.</summary>
     internal static async Task<(int status, string body)> Forward(int port, string password, Checked c, CancellationToken cancellation = default, Action? acknowledged = null)
     {
         try
@@ -361,8 +361,11 @@ internal static class VlcRelay
             var answer = await Forward(port, password, command, ct, () => acknowledged = true);
             if (answer == AuthRefusal) return CoordinatedVlc.FromVlc(answer, true);
             if (answer.status != 200 || !acknowledged) return CoordinatedVlc.FromVlc(answer, false);
-            bool confirmed = await CoordinatedVlc.AwaitItem(port, password, key, before, incarnation, ct);
-            return confirmed ? CoordinatedVlc.FromVlc(answer, true) : PlaybackLane.Unavailable;
+            var confirmed = await CoordinatedVlc.AwaitConfirmedItem(port, password, key, before, incarnation, ct);
+            if (confirmed?.Item.Id is not long itemId) return PlaybackLane.Unavailable;
+            // Return identity from the exact confirmation, not the earlier raw VLC reply or a second playlist read.
+            var accepted = CoordinatedVlc.FromVlc(answer, true);
+            return isRelay ? accepted with { HostedPlaybackId = TapStamp(confirmed.Incarnation, confirmed.Item.Key, itemId) } : accepted;
         });
     }
 

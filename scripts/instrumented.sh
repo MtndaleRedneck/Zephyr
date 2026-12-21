@@ -66,8 +66,10 @@ com.bingemote.SubtitleSheetTest
 com.bingemote.HapticTickTest
 com.bingemote.ImmediateFlipTest
 com.bingemote.NotificationTapMatrixTest
+com.bingemote.OwnershipNotificationTest
 com.bingemote.PlaybackRoutingTest
 com.zephyr.remote.StreamControlsCardTest
+com.zephyr.remote.HostedShadeWriterLifecycleTest
 com.bingemote.DisconnectedPlaybackTest
 com.bingemote.BarActionsTest
 com.bingemote.BarSpacingTest
@@ -126,6 +128,14 @@ for cls in $CLASSES; do
   done
   if grep -q 'PICKER UNVERIFIED' "instrument-results/$(basename $cls).txt"; then
     echo "WARNING: $cls skipped as UNVERIFIED (assumption-skip reports as OK) - not a pass"
+  fi
+  if [ "$cls" = com.zephyr.remote.HostedShadeWriterLifecycleTest ]; then
+    hosted_report="instrument-results/$(basename "$cls").txt"
+    if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_RESULT: shortMsg|Process crashed' "$hosted_report" ||
+       ! tr -d '\r' < "$hosted_report" | grep -qx 'OK (13 tests)'; then
+      echo "HOSTED-SHADE RUNTIME GATE FAIL: all 13 debug opt-in tests must pass"
+      FAIL=1
+    fi
   fi
   if ! grep -q '^OK (' "instrument-results/$(basename $cls).txt"; then
     # Hierarchy evidence: the test writes dumps into its internal storage (a

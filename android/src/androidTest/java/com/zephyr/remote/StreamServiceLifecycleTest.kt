@@ -47,9 +47,22 @@ class StreamServiceLifecycleTest {
     }
 
 
+    private fun currentStopAction(): android.app.PendingIntent {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        var action: android.app.PendingIntent? = null
+        assertTrue("stream Stop notification did not appear", waitUntil(8000) {
+            action = nm.activeNotifications.firstOrNull { it.id == StreamService.NOTIF_ID }
+                ?.notification?.actions?.firstOrNull { it.title.toString() == "Stop" }?.actionIntent
+            action != null
+        })
+        return checkNotNull(action)
+    }
+
     @Test fun coldStartServesRefusesWrongTokenAndStopActionEndsIt() {
+        androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            .executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         WifiReadiness.require(context)   // cold bind needs the stream server, which needs active Wi-Fi
-        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        context.stopService(Intent(context, StreamService::class.java))
         assertTrue("service still running before the test", waitUntil(8000) { !serviceRunning() })
         val bound = runBlocking { StreamCoordinator.bind(context) }
         try {
@@ -60,15 +73,30 @@ class StreamServiceLifecycleTest {
             assertEquals("no token must be refused", 403, status("$root/x"))
             assertEquals("right token, unknown id", 404, status("$base/99"))
         } finally { StreamCoordinator.release(context, bound) }
-        // The notification's Stop action is this exact intent.
-        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        val oldStop = currentStopAction()
+        oldStop.send()
         assertTrue("service still running after Stop", waitUntil(10000) { !serviceRunning() })
+        val replacement = runBlocking { StreamCoordinator.bind(context) }
+        val replacementStop = try { currentStopAction() } finally { StreamCoordinator.release(context, replacement) }
+        // A BIND_AUTO_CREATE client must not mask an erroneously delivered stopSelf.
+        assertTrue("replacement should continue without a binding", serviceRunning() && StreamService.serving)
+        assertNotEquals("replacement reused an old Stop action", oldStop, replacementStop)
+        oldStop.send()
+        Thread.sleep(600)
+        assertTrue("retired Stop ended an unbound replacement stream", serviceRunning() && StreamService.serving)
+        replacementStop.send()
+        assertTrue("current Stop failed after replacement", waitUntil(10000) { !serviceRunning() })
+        val promotions = StreamService.testEvents.count { it == "card-asserted" }
+        oldStop.send()
+        Thread.sleep(600)
+        assertFalse("retired Stop started a service with no live instance", serviceRunning())
+        assertEquals("retired Stop promoted a transient instance", promotions, StreamService.testEvents.count { it == "card-asserted" })
     }
 
     /** A failed start must not leave the service running: with nothing served, stopAfterFailedStart ends it. */
     @Test fun failedStartStopsTheServiceWhenNothingWasServed() {
         WifiReadiness.require(context)
-        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        context.stopService(Intent(context, StreamService::class.java))
         assertTrue("service still running before the test", waitUntil(8000) { !serviceRunning() })
         val bound = runBlocking { StreamCoordinator.bind(context) }
         assertTrue("service not running after cold bind", serviceRunning())
@@ -80,7 +108,7 @@ class StreamServiceLifecycleTest {
     /** An earlier real stream is never cut off by a later failed tap. */
     @Test fun failedStartKeepsAServiceThatAlreadyServed() {
         WifiReadiness.require(context)
-        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        context.stopService(Intent(context, StreamService::class.java))
         assertTrue("service still running before the test", waitUntil(8000) { !serviceRunning() })
         val bound = runBlocking { StreamCoordinator.bind(context) }
         try {
@@ -90,7 +118,7 @@ class StreamServiceLifecycleTest {
             assertTrue("a service that already served must keep running", serviceRunning())
         } finally {
             StreamCoordinator.release(context, bound)
-            context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+            context.stopService(Intent(context, StreamService::class.java))
             assertTrue("service still running after Stop", waitUntil(10000) { !serviceRunning() })
         }
     }
@@ -98,8 +126,8 @@ class StreamServiceLifecycleTest {
     /** Use the same failed-start cleanup the Movies screen invokes after a possibly sent handoff. */
     @Test fun inFlightAndAmbiguousVlcHandoffKeepServing() {
         WifiReadiness.require(context)
-        val stop = Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP)
-        context.startService(stop)
+        val stop = Intent(context, StreamService::class.java)
+        context.stopService(stop)
         assertTrue(waitUntil(8000) { !serviceRunning() })
         val bound = runBlocking { StreamCoordinator.bind(context) }
         try {
@@ -123,7 +151,7 @@ class StreamServiceLifecycleTest {
             StreamCoordinator.stopAfterFailedStart(context, bound)
             assertTrue("expired grace must not prevent cleanup", waitUntil(10000) { !serviceRunning() })
         } finally {
-            context.startService(stop)
+            context.stopService(stop)
             assertTrue(waitUntil(10000) { !serviceRunning() })
         }
     }
@@ -131,7 +159,7 @@ class StreamServiceLifecycleTest {
     /** A successful attempt awaiting its first fetch keeps the service alive through a later failed tap; it expires on its own. */
     @Test fun failedStartKeepsAServiceAwaitingItsFirstFetch() {
         WifiReadiness.require(context)
-        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        context.stopService(Intent(context, StreamService::class.java))
         assertTrue("service still running before the test", waitUntil(8000) { !serviceRunning() })
         val bound = runBlocking { StreamCoordinator.bind(context) }
         try {
@@ -145,7 +173,7 @@ class StreamServiceLifecycleTest {
             assertFalse("the window expires on its own", bound.server.awaitingFirstFetch)
         } finally {
             StreamCoordinator.release(context, bound)
-            context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+            context.stopService(Intent(context, StreamService::class.java))
             assertTrue("service still running after Stop", waitUntil(10000) { !serviceRunning() })
         }
     }
@@ -166,7 +194,7 @@ class StreamServiceNoWifiTest {
     private fun sh(c: String) = androidx.test.uiautomator.UiDevice.getInstance(instrumentation).executeShellCommand(c)
 
     @Test fun withWifiOffTheServiceStopsAndBindFailsCleanly() {
-        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_STOP))
+        context.stopService(Intent(context, StreamService::class.java))
         sh("svc wifi disable")
         try {
             Thread.sleep(4000)

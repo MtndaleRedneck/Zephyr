@@ -11,7 +11,12 @@ object FixtureTeardown {
     /** Hermetic teardown, Zephyr form: no Secure helper pairing (with the tuple
      *  republished so no later class sees the old pairing) and no Zephyr pairing
      *  left behind. Kept in ZephyrTestSeed, which owns the real save/clear protocol. */
-    fun cleanup(ctx: android.content.Context) = ZephyrTestSeed.cleanup(ctx)
+    fun cleanup(ctx: android.content.Context) {
+        MediaControlsService.testVisibleDiscovery = false
+        ctx.getSharedPreferences(SHADE_PREFS, android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        PlaybackCardDismissal.resetDeliveryFixture()
+        ZephyrTestSeed.cleanup(ctx)
+    }
 
     /** Playback fixtures need both the pairing and residual preferences reset before starting. */
     fun resetPlayback(ctx: android.content.Context) {

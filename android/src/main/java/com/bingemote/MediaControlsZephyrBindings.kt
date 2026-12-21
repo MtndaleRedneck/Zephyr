@@ -7,59 +7,52 @@ import com.zephyr.remote.StreamTls
 internal object MediaControlsStream {
     const val notificationId = StreamService.NOTIF_ID
     val active get() = StreamService.serving
+    fun hostedPrototypeEnabled() = StreamService.hostedPrototypeEnabled()
+    fun prototypeConsiderDelete(generation: String, serial: Long) = StreamService.prototypeConsiderDelete(generation, serial)
+    fun platformNotificationId(logicalId: Int): Int = if (hostedPrototypeEnabled()) notificationId else logicalId
+    fun prototypeStartPoll(generation: String) = StreamService.prototypeStartPoll(generation)
+    fun canRestoreVisiblePause(ticket: HostedShadeWriter.PollTicket) = StreamService.canRestoreVisiblePause(ticket)
+    fun keepsPausedRestore(ticket: HostedShadeWriter.PollTicket, serial: Long) = StreamService.keepsPausedRestore(ticket, serial)
+    fun prototypePollCurrent(ticket: HostedShadeWriter.PollTicket) = StreamService.prototypePollCurrent(ticket)
+    fun prototypeEpisodeMismatch(ticket: HostedShadeWriter.PollTicket, confirmedDifferent: Boolean) =
+        StreamService.prototypeEpisodeMismatch(ticket, confirmedDifferent)
+    fun prototypeObservedPlayback(ticket: HostedShadeWriter.PollTicket, playing: Boolean) =
+        StreamService.prototypeObservedPlayback(ticket, playing)
+    fun prototypePublishControls(ticket: HostedShadeWriter.PollTicket, serial: Long, playing: Boolean,
+                                 seen: HostedShadeWriter.SeenRow, frame: android.app.Notification) =
+        StreamService.prototypePublishControls(ticket, serial, playing, seen, frame)
     fun identityPin() = StreamTls.pinHex()
     fun attached() = StreamService.controlsAttached()
-    fun detached() = StreamService.controlsDetached()
+    fun detached(generation: String) = StreamService.controlsDetached(generation)
+    fun ownerRelinquished(generation: String) = StreamService.controlsOwnerRelinquished(generation)
+    fun controlsLeaseEnded(generation: String, serial: Long) = StreamService.sharedControlsLeaseEnded(generation, serial)
+    fun generation() = StreamService.currentNotificationGeneration()
+    fun beginStopFirst(generation: String, serial: Long) = StreamService.controlsSwiped(generation, serial)
+    fun interacted(generation: String, serial: Long) = StreamService.controlsInteracted(generation, serial)
+    fun stopFirstActive() = StreamService.controlsReplacementBlocked()
+    fun observedPlayback(generation: String, playback: SharedStopBudget.VerifiedPlayback) =
+        StreamService.observedControlsPlayback(generation, playback)
 }
 
 /** Routes controls to this app's existing playback targets. */
 internal object MediaControlsPlayback {
-    const val repostOnSync = false
-    const val suppressStrikesWhileServing = false
     fun configured(store: Store): Boolean = if (store.selectedSource == Source.ZEPHYR) store.zephyrTarget() != null else store.isConfigured
 
-    // The shared service passes cached status for BM's fallback; Zephyr reads the exact captured target.
-    @Suppress("UNUSED_PARAMETER")
-    fun volumeBy(store: Store, delta: Int, lastStatus: VlcStatus?, onStatus: (VlcStatus) -> Unit): Boolean {
-        if (store.selectedSource == Source.ZEPHYR) {
-            val target = store.zephyrTarget() ?: throw java.io.IOException("Zephyr PC isn't paired")
-            fun stillCurrent() = store.selectedSource == Source.ZEPHYR && target.same(store.zephyrTarget())
-            val st = com.zephyr.remote.ZephyrClient.controlStatus(target)
-            if (!stillCurrent()) return false
-            val next = (st.optInt("volume", 100).coerceIn(0, 100) + if (delta > 0) 5 else -5).coerceIn(0, 100)
-            com.zephyr.remote.ZephyrClient.volume(target, next)
-            if (!stillCurrent()) return false
-            onStatus(VlcStatus(st.optString("state", "stopped"), st.optString("title", ""),
-                st.optLong("time"), st.optLong("length"), next * 256 / 100,
-                st.optBoolean("fullscreen"), emptyList()))
-            return true
-        }
-        val mixer = store.folderPickerRecord() ?: return false
-        val vs = store.helperVlcSnapshot()   // one target (helper AND direct VLC fallback) for the whole operation
-        val ep = vs.endpoint
-        val helper = if (ep.token.isNotBlank())
-            try { HelperClient.volumeGet(ep.host, ep.port, ep.token) } catch (_: Exception) { null }
-        else null
+    /** Relative volume on the record owned by the rendered card. Recheck after every
+     *  blocking read and never rediscover/reselect a target between a read and a write. */
+    fun volumeBy(record: PairedCredential, delta: Int, stillCurrent: () -> Boolean): Boolean {
+        if (!stillCurrent()) return false
+        val helper = try { HelperClient.volumeGet(record.host, record.port, record.token, record) }
+            catch (_: Exception) { null }
+        if (!stillCurrent()) return false
         if (helper != null) {
-            val win = helper.volume; val winMuted = helper.mute
-            // A re-pair mid-sequence drops the rest instead of redirecting it onto
-            // the new pairing: the get above belongs to the OLD pairing's PC.
-            fun stillCurrent(): Boolean {
-                val cur = store.helperVlcSnapshot().endpoint
-                return cur.host == ep.host && cur.port == ep.port && cur.token == ep.token
-            }
-            if (!stillCurrent()) { Diag.cmdsPairingDropped.incrementAndGet(); return false }
-            val next = (win + if (delta > 0) 5 else -5).coerceIn(0, 100)
-            HelperClient.volumeSet(ep.host, ep.port, ep.token, next)
-            if (winMuted) {
-                if (!stillCurrent()) { Diag.cmdsPairingDropped.incrementAndGet(); return false }
-                HelperClient.volumeMute(ep.host, ep.port, ep.token, false)
-            }
+            val next = (helper.volume + if (delta > 0) 5 else -5).coerceIn(0, 100)
+            HelperClient.volumeSet(record.host, record.port, record.token, next, record)
+            if (helper.mute && stillCurrent()) HelperClient.volumeMute(record.host, record.port, record.token, false, record)
         } else {
-            if (store.pairingGeneration != mixer.second) return false
-            val next = (Vlc.mixerVolumeHeld(mixer.first) + delta).coerceIn(0, Vlc.VOLUME_100)
-            if (store.pairingGeneration != mixer.second || store.selectedSource != Source.VLC) return false
-            Vlc.setVolumeHeld(mixer.first, next)
+            val next = (Vlc.mixerVolumeHeld(record) + delta).coerceIn(0, Vlc.VOLUME_100)
+            if (!stillCurrent()) return false
+            Vlc.setVolumeHeld(record, next)
         }
         return true
     }
@@ -68,14 +61,22 @@ internal object MediaControlsPlayback {
 
     fun togglePause(store: Store) = SelectedPlayback(store).togglePause()
 
-    fun statusQuery(store: Store): MediaControlsStatusQuery {
-        val playback = SelectedPlayback(store)
+    fun statusQuery(store: Store, source: Source, native: Store.ZephyrTarget?, generation: Long): MediaControlsStatusQuery {
+        val held = if (source == Source.VLC) store.moviePlayTarget(generation) else null
+        val status: () -> VlcStatus = if (source == Source.ZEPHYR) ({
+            val target = native ?: throw java.io.IOException("Zephyr PC isn't paired")
+            val j = com.zephyr.remote.ZephyrClient.controlStatus(target)
+            VlcStatus(j.optString("state", "stopped"), j.optString("title", ""), j.optLong("time"),
+                j.optLong("length"), j.optInt("volume", 100).coerceIn(0, 100) * 256 / 100,
+                j.optBoolean("fullscreen"), emptyList(), nativeEpisodeId = HostedPlaybackIds.native(j.optString("episodeId")))
+        }) else ({
+            Vlc.statusHeld(held?.record ?: throw Vlc.Unreachable("Could not reach VLC."))
+        })
         return MediaControlsStatusQuery(
-            retry = store.selectedSource == Source.VLC,
-            status = playback::status,
+            retry = source == Source.VLC,
+            status = status,
             heal = {
-                val token = playback.pcToken
-                store.selectedSource == Source.VLC && token != null && VlcAuthRepair.tryHealOnce(store, token)
+                store.selectedSource == Source.VLC && held != null && VlcAuthRepair.healNotificationTarget(store, held, generation)
             },
         )
     }

@@ -173,6 +173,11 @@ namespace ZephyrPlayer
         }
 
         private int _playGeneration;
+        private string? _playbackEpisode;
+        // Read on the same UI dispatcher as every media replacement and scoped control.
+        internal string? CurrentPlaybackEpisode => PlaybackEpisodeFor(_player.State);
+        internal string? PlaybackEpisodeFor(VLCState state) =>
+            _safeSource != null && (state is VLCState.Playing or VLCState.Paused) ? _playbackEpisode : null;
         private System.Threading.CancellationTokenSource? _preparation;
         /// <summary>Best-effort teardown of a replaced source off the UI thread.
         /// A Dispose failure is logged by exception type only, and nothing
@@ -188,7 +193,7 @@ namespace ZephyrPlayer
             DropEndOfMovieSleep();
             HideResumeNotice();
             DetachNativeStart(); SetOpening(false); EndLoading(); HideError();
-            ++_playGeneration; _preparation?.Cancel();
+            ++_playGeneration; _playbackEpisode = null; _preparation?.Cancel();
             _safeSource?.Abort(); _player.Stop(); _player.Media=null;
             var old = _safeSource; _safeSource = null;
             // Teardown off the caller thread: disposing the media waits on native
@@ -196,7 +201,7 @@ namespace ZephyrPlayer
             // never stall stop/cleanup on the UI.
             if (old != null) System.Threading.ThreadPool.QueueUserWorkItem(_ => DisposeReplacedSource(old));
         }
-        private void CompletePreparedPlayback(SafeMediaSource source,int generation,bool canceled,string url,long? positionSeconds)
+        private void CompletePreparedPlayback(SafeMediaSource source,int generation,bool canceled,string url,long? positionSeconds, string episode)
         {
             if(generation!=_playGeneration || canceled) {source.Dispose();throw new OperationCanceledException("Playback preparation was canceled or superseded.");}
             SavePlaybackProgress();
@@ -215,7 +220,7 @@ namespace ZephyrPlayer
             _safeSource = source;
             // Attach BEFORE Play: libVLC's Playing/Error events must reach this start's own handlers.
             AttachNativeStart(new NativeStart(generation, source));
-            _player.Play(source.Media);
+            if (_player.Play(source.Media)) _playbackEpisode = episode;
             _player.Mute = _playerMute;     // libVLC resets mute on a new Media
             // The speed the bar shows (_rate) carries across starts. libVLC keeps the rate on the MediaPlayer and a new
             // input inherits it; if this player ever reports another rate for the new media, the decoder is set back to

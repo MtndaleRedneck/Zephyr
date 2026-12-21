@@ -17,11 +17,12 @@ internal class MovieStreamAdmission(
         admitted = true
     }
 
-    fun play(legacyNeedsGrace: () -> Boolean, send: () -> Unit) {
+    fun <T> play(legacyNeedsGrace: () -> Boolean, send: () -> T): T {
         var expectsFetch = true
         try {
-            send()
+            val result = send()
             if (!admitted && legacyNeedsGrace()) armFirstFetch()
+            return result
         } catch (e: ZephyrClient.ScreenWoke) {
             // A wake response proves no movie started. Don't keep a failed new service alive.
             expectsFetch = false

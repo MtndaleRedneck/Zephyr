@@ -302,7 +302,9 @@ class Store internal constructor(
      * silently. */
     var selectedSource: Source
         get() = if (prefs.getString("selectedSource", "vlc") == "zephyr") Source.ZEPHYR else Source.VLC
-        set(v) = prefs.edit().putString("selectedSource", if (v == Source.ZEPHYR) "zephyr" else "vlc").apply()
+        set(v) = zephyrRecord.underRecordLock {
+            prefs.edit().putString("selectedSource", if (v == Source.ZEPHYR) "zephyr" else "vlc").apply()
+        }
 
     /** The secure record's token when one is loaded; otherwise the raw old value, which the secure transport never sends. */
     var helperToken: String
@@ -406,6 +408,18 @@ class Store internal constructor(
 
     internal fun <T> runIfPairingCurrent(gen: Long, block: () -> T): T? =
         SecurePairSave.underWriteLock { if (PairingPublication.version == gen) block() else null }
+
+    /** Native record first, then helper pairing: never load a native record
+     * under the helper lock. Only synchronous local notification effects may
+     * run inside this scope; never network or suspend here. */
+    internal fun <T> runIfNotificationScopeCurrent(gen: Long, source: Source, target: ZephyrTarget?, block: () -> T): T? =
+        zephyrRecord.underRecordLock {
+            if (selectedSource != source || (source == Source.ZEPHYR && target?.same(zephyrTarget()) != true)) {
+                return@underRecordLock null
+            }
+            runIfPairingCurrent(gen, block)
+        }
+
 
     /** host, port and token read from ONE load of the stored record, for any operation that needs all three. Separate getters
      *  each load again, so a move between two of them could mix an old host with a new port. Not secure = plain fallback values, which

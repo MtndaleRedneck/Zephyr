@@ -330,9 +330,12 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                     // for a file without an embedded title tag, VLC's window shows his saved
                     // file name instead of the relay id.
                     val server = bound.server
+                    val hostedHandoff = if (com.zephyr.remote.StreamService.hostedPrototypeEnabled())
+                        withContext(Dispatchers.Main.immediate) { com.zephyr.remote.StreamService.beginIdentityHandoff(server) }
+                    else null
                     val admission = MovieStreamAdmission(server.handoffGate, server::armAwaitingFirstFetch)
                     admitPlayerHandoff = admission::admit
-                    admission.play({ !server.servedAny }) {
+                    val playbackIdentity = admission.play({ !server.servedAny }) {
                         StreamTarget.play(receiver, url, subs, item.name) {
                             if (remote.store.selectedSource != Source.VLC || remote.store.pairingGeneration != tapGen) {
                                 throw java.io.IOException("The pairing changed while that was starting. Try again.")
@@ -346,6 +349,9 @@ fun MoviesScreen(remote: RemoteState, listState: LazyListState, onBack: () -> Un
                     // stamp tells the shade bar that VLC's slow answers while it opens the
                     // stream are expected, not a dead PC. And make sure the bar is running.
                     checkPlayerTap()
+                    if (hostedHandoff != null) withContext(Dispatchers.Main.immediate) {
+                        com.zephyr.remote.StreamService.confirmIdentityHandoff(server, hostedHandoff, receiver, tapGen, playbackIdentity)
+                    }
                     val played = Store(context)
                     played.lastStreamPlayName = item.name
                     played.lastStreamPlayAt = System.currentTimeMillis()

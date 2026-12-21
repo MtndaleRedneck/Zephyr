@@ -26,6 +26,7 @@ data class VlcStatus(
     val ownedRelayTitle: String? = null,
     val playbackTransition: Boolean = false,
     val tapStamp: String? = null,
+    val nativeEpisodeId: String? = null,
 ) {
     val playing: Boolean get() = state.equals("playing", ignoreCase = true)
     /** Proven to be another app's phone stream: only ever true on the helper's explicit

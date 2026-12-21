@@ -16,10 +16,10 @@ internal fun playerStreamTarget(player: Store.ZephyrTarget, checkHeld: () -> Uni
     StreamTarget.Target(object : StreamTarget.Route {
         override val identity = listOf(player.host, player.port, player.token, player.pcId, player.pinHex)
         override fun state() = ZephyrClient.controlStatus(player).opt("state") as? String
-        override fun play(target: StreamTarget.Target, url: String, subs: List<String>, name: String?, beforeSend: () -> Unit) {
+        override fun play(target: StreamTarget.Target, url: String, subs: List<String>, name: String?, beforeSend: () -> Unit): String? {
             val prior = StreamCoordinator.servedTarget
             var added = false
-            try { ZephyrClient.play(player, url, subs, beforeSend = {
+            try { return ZephyrClient.play(player, url, subs, beforeSend = {
                 checkHeld()
                 added = register(target, StreamCoordinator.ServedTarget.ZEPHYR)
             }) }
@@ -36,8 +36,8 @@ internal fun zephyrVlcTarget(record: PairedCredential?, host: String, port: Int,
     return StreamTarget.Target(object : StreamTarget.Route {
         override val identity = receiver ?: listOf(host, port, password)
         override fun state() = receiver?.state()
-        override fun play(target: StreamTarget.Target, url: String, subs: List<String>, name: String?, beforeSend: () -> Unit) {
-            if (url.startsWith("https://", ignoreCase = true)) {
+        override fun play(target: StreamTarget.Target, url: String, subs: List<String>, name: String?, beforeSend: () -> Unit): String? {
+            return if (url.startsWith("https://", ignoreCase = true)) {
                 StreamTarget.playVlc(receiver ?: throw HelperClient.NotPairedSecurely(), url, subs, name, beforeSend) {
                     register(target, StreamCoordinator.ServedTarget.VLC)
                 }
@@ -45,6 +45,7 @@ internal fun zephyrVlcTarget(record: PairedCredential?, host: String, port: Int,
                 // Preserve Zephyr's pre-existing Vlc.playUri compatibility route.
                 register(target, StreamCoordinator.ServedTarget.VLC)
                 Vlc.playUri(host, port, password, url, subs, name)
+                null // legacy stream handoff has no bound episode confirmation
             }
         }
     })

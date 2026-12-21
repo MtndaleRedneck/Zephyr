@@ -1,3 +1,4 @@
-## v1.16.1
+## v1.16.2
 
-- Playback controls stay available after you swipe the app away while a movie from your phone keeps playing on your PC. The serving-only message no longer replaces them.
+- Fixed blank playback notifications when there is nothing to control.
+- With Zephyr Player 3.5.0 or Zephyr VLC Remote 1.10.1, playback uses one card. It comes back if swiped away while a movie is playing, and tapping it reopens the app.
