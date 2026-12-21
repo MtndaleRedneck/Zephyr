@@ -167,8 +167,8 @@ class PausedBaselineComparisonTest {
             assertTrue("ordinary clone is posted without foreground/ongoing/no-clear flags", waitUntil(5000L) {
                 ordinary()?.notification?.let { it.channelId == record.notification.channelId && it.flags and clearedFlags == 0 } == true
             })
-            // The shade is still open. No tap, expansion, or change of row coordinates is
-            // allowed to silently turn the control into a different gesture.
+            // The shade stays open. Accept only a rigid vertical translation of the
+            // same measured row and actions. The swipe moves with the row, not the screen.
             var control: Row? = null
             assertTrue("control actual SystemUI row found", waitUntil(8000L) {
                 control = currentRow()
@@ -177,8 +177,16 @@ class PausedBaselineComparisonTest {
             val controlRow = checkNotNull(control)
             val controlRecord = checkNotNull(ordinary())
             Log.i("PausedCompare", "ordinary-before key=${controlRecord.key} flags=${controlRecord.notification.flags} channel=${controlRecord.notification.channelId} rect=${controlRow.bounds} back=${controlRow.firstAction} header=${controlRow.headerBottom}")
-            assertEquals("ordinary and Paused rows have exactly the same tested geometry", row, controlRow)
-            assertTrue("the exact same blank-body swipe was injected", device.swipe(startX, y, endX, y, 15))
+            val dy = controlRow.bounds.top - row.bounds.top
+            fun shift(r: Rect) = Rect(r).apply { offset(0, dy) }
+            assertEquals("only rigid vertical translation, not a resized or otherwise reflowed row", Row(
+                shift(row.bounds), shift(row.firstAction), shift(row.lastAction), row.headerBottom + dy
+            ), controlRow)
+            val controlY = y + dy
+            assertTrue("both endpoints lie in the translated row", controlRow.bounds.contains(startX, controlY) &&
+                controlRow.bounds.contains(endX, controlY) && controlY > controlRow.headerBottom)
+            Log.i("PausedCompare", "ordinary-swipe start=$startX,$controlY end=$endX,$controlY translatedDy=$dy")
+            assertTrue("the same within-row blank-body swipe was injected", device.swipe(startX, controlY, endX, controlY, 15))
             val controlGone = waitUntil(4000L) { ordinary() == null && !device.hasObject(selector) }
             val controlUserClear = canceled(controlRecord.key, 2)
             assertEquals("neither custom-row swipe activated an app button", commands, stub.commands.toList())
