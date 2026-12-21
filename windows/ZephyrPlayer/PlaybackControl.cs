@@ -13,7 +13,7 @@ using LibVLCSharp.Shared;
 namespace ZephyrPlayer
 {
     /// <summary>Production control: every player touch on the window's dispatcher.</summary>
-    public sealed class MainWindowPlaybackControl : IPlaybackControl, IAsyncPlaybackControl
+    public sealed class MainWindowPlaybackControl : IPlaybackControl, IAsyncPlaybackControl, IPlaybackEpisodeControl
     {
         private readonly MainWindow _window;
         private readonly MediaPlayer _player;
@@ -51,25 +51,37 @@ namespace ZephyrPlayer
         public void SetSpu(int trackId) => OnUi(() => _window.SelectSubtitle(trackId));
         public void SetFullscreen(bool on) => OnUi(() => _window.SetFullscreen(on));
 
-        public string StatusJson() => OnUi(() => JsonSerializer.Serialize(new
+        public bool TryOnEpisode(string episodeId, Action action) => OnUi(() =>
         {
-            state = _player.State.ToString(),
-            time = _player.Time / 1000,
-            length = _player.Length / 1000,
-            volume = _window.SharedVolume,
-            decoder_gain = _player.Volume,
-            title = _window.CurrentMovieTitle,
-            muted = _window.SharedMute,
-            spu = _player.Spu,
-            // The phone's subtitle sheet needs the track LIST, not just the
-            // current id (teardown C2): id + name per track.
-            // libVLC's id -1 "Disable" entry is Off, not a track.
-            spuTracks = MainWindow.RealTracks(_player.SpuDescription)
-                .Select(t => new { id = t.Id, name = t.Name }).ToArray(),
-            fullscreen = _window.IsFullscreen,
-            update_available = UpdateState.AvailableVersion,
-            update_check = UpdateState.Outcome,
-            rate = _window.CurrentRate,
-        }));
+            if (!string.Equals(_window.CurrentPlaybackEpisode, episodeId, StringComparison.Ordinal)) return false;
+            action();
+            return true;
+        });
+
+        public string StatusJson() => OnUi(() =>
+        {
+            var observedState = _player.State;
+            return JsonSerializer.Serialize(new
+            {
+                state = observedState.ToString(),
+                episodeId = _window.PlaybackEpisodeFor(observedState),
+                time = _player.Time / 1000,
+                length = _player.Length / 1000,
+                volume = _window.SharedVolume,
+                decoder_gain = _player.Volume,
+                title = _window.CurrentMovieTitle,
+                muted = _window.SharedMute,
+                spu = _player.Spu,
+                // The phone's subtitle sheet needs the track LIST, not just the
+                // current id (teardown C2): id + name per track.
+                // libVLC's id -1 "Disable" entry is Off, not a track.
+                spuTracks = MainWindow.RealTracks(_player.SpuDescription)
+                    .Select(t => new { id = t.Id, name = t.Name }).ToArray(),
+                fullscreen = _window.IsFullscreen,
+                update_available = UpdateState.AvailableVersion,
+                update_check = UpdateState.Outcome,
+                rate = _window.CurrentRate,
+            });
+        });
     }
 }

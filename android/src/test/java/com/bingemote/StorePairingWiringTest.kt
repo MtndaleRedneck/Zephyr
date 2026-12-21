@@ -297,4 +297,36 @@ class StorePairingWiringTest {
         assertEquals(newerSlot, store.vlcAdoptRequestId)
     }
 
+    @Test fun replacementDuringAdoptIsRejectedBeforeThePublicationWriter() {
+        val store = Store(Prefs(), Prefs())
+        val oldToken = "34".repeat(32)
+        val pin = "ab".repeat(32)
+        assertEquals(SecurePairSave.Outcome.SAVED, SecurePairSave.save(store.securePairStore,
+            "192.168.1.7", 8492, "Old fixture", "prior", SecureHttp.BoundPin(pin, oldToken), PairedCredential.newPcId()))
+        val oldGeneration = store.pairingGeneration
+        val old = store.moviePlayTarget(oldGeneration)!!
+        var newGeneration = -1L
+        var newPublished: Store.HelperVlcSnapshot? = null
+        val newSlot = "new-fixture-slot"
+        var acknowledgements = 0
+        val result = VlcAuthRepair.tryHealWithEvidence(store,
+            expectedRecord = old.record.encode(), expectedPassword = old.password, expectedToken = oldToken,
+            expectedGeneration = oldGeneration,
+            adopt = { _, _, _, _ ->
+                assertEquals(SecurePairSave.Outcome.SAVED, SecurePairSave.save(store.securePairStore,
+                    "192.168.1.8", 8492, "New fixture", "successor", SecureHttp.BoundPin(pin, "35".repeat(32)), PairedCredential.newPcId()))
+                store.vlcAdoptRequestId = newSlot
+                newGeneration = store.pairingGeneration
+                newPublished = store.pairingPeek()
+                "stale-adopted"
+            },
+            ack = { _, _, _, _ -> acknowledgements++; true })
+        assertFalse(result.committed)
+        assertEquals(0, acknowledgements)
+        assertTrue(newPublished != null && store.pairingPeek() === newPublished)
+        assertEquals(newGeneration, store.pairingGeneration)
+        assertEquals("successor", store.vlcPassword)
+        assertEquals(newSlot, store.vlcAdoptRequestId)
+    }
+
 }

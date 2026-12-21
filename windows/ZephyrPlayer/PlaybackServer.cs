@@ -27,6 +27,7 @@ namespace ZephyrPlayer
         private readonly SemaphoreSlim _pairRequests = new(4);
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private readonly Func<string, long?, string[], Task> _onPlay;
+        private readonly Func<string, long?, string[], Task<string?>>? _onPlayWithEpisode;
         private readonly Func<string, bool> _validateToken;
         private readonly Func<string, string, (PairOutcome outcome, string? token)>? _onPair;
         private readonly PlayerSettings _settings;
@@ -64,12 +65,14 @@ namespace ZephyrPlayer
             IPlaybackControl? control = null,
             DisplayGate? display = null,
             Func<string, bool>? isPaired = null,
-            bool secure = false)
+            bool secure = false,
+            Func<string, long?, string[], Task<string?>>? onPlayWithEpisode = null)
         {
             Secure = secure;
             _display = display;
             _isPaired = isPaired;
             _onPlay = onPlay;
+            _onPlayWithEpisode = onPlayWithEpisode;
             _validateToken = validateToken ?? throw new ArgumentNullException(nameof(validateToken));
             _onPair = onPair;
             _settings = settings ?? new PlayerSettings();
@@ -236,8 +239,12 @@ namespace ZephyrPlayer
                         || !RegisterPhonePin(doc, url, subs)) { await Reply(ctx, 400, "{\"error\":\"playback source not allowed\"}"); return; }
                     // Dark PC screen: starting a movie is a press, so this tap only wakes the screen.
                     if (_display != null && _display.ShouldSwallowDiscrete()) { await Reply(ctx, 200, "{\"ok\":true,\"woke\":true}"); return; }
-                    await _onPlay(url, position, subs);
-                    await Reply(ctx, 200, "{\"ok\":true}");
+                    string? episodeId = null;
+                    if (_onPlayWithEpisode != null) episodeId = await _onPlayWithEpisode(url, position, subs);
+                    else await _onPlay(url, position, subs);
+                    var accepted = episodeId == null ? "{\"ok\":true}" :
+                        System.Text.Json.JsonSerializer.Serialize(new { ok = true, episodeId });
+                    await Reply(ctx, 200, accepted);
                     return;
                 }
                 // Library browsing (protocol.md Library): the paired phone picks the
@@ -290,20 +297,37 @@ namespace ZephyrPlayer
                         return;
                     }
                     if (ctx.Request.HttpMethod != "POST") { await Reply(ctx, 404, "{}"); return; }
+                    var expectedEpisode = ctx.Request.Headers["X-Expected-Playback-Id"];
+                    if (expectedEpisode != null && path is not ("/control/pause" or "/control/resume" or "/control/seek" or "/control/volume"))
+                    { await Reply(ctx, 400, "{\"error\":\"playback item guard unsupported\"}"); return; }
                     if (path == "/control/wake-display")
                     {
                         _display?.Wake();
                         await Reply(ctx, 200, "{\"ok\":true}");
                         return;
                     }
-                    // First press while the PC screen is dark only wakes it (playback commands are presses).
-                    if (_display != null && _display.ShouldSwallowDiscrete()) { await Reply(ctx, 200, "{\"ok\":true,\"woke\":true}"); return; }
+                    // Legacy manual presses retain their original wake-only first press.
+                    if (expectedEpisode == null && _display != null && _display.ShouldSwallowDiscrete())
+                    { await Reply(ctx, 200, "{\"ok\":true,\"woke\":true}"); return; }
                     System.Text.Json.JsonElement cjson = default;
                     var hasBody = ctx.Request.HasEntityBody;
                     if (hasBody)
                     {
                         var controlBody = await ReadBody(ctx);
                         cjson = System.Text.Json.JsonDocument.Parse(controlBody).RootElement;
+                    }
+                    var mismatchedEpisode = false;
+                    var wokeForCurrentEpisode = false;
+                    void ApplyItemAction(Action action)
+                    {
+                        if (expectedEpisode == null) { action(); return; } // existing clients and manual controls
+                        if (_control is not IPlaybackEpisodeControl scoped || !scoped.TryOnEpisode(expectedEpisode, () =>
+                        {
+                            // The same playback-owner turn validates the episode and then wakes or acts.
+                            // A stale item has no authority to change the display or playback.
+                            if (_display != null && _display.ShouldSwallowDiscrete()) wokeForCurrentEpisode = true;
+                            else action();
+                        })) mismatchedEpisode = true;
                     }
                     switch (path)
                     {
@@ -321,15 +345,16 @@ namespace ZephyrPlayer
                             else _control.Play(url, pos, subs);
                             break;
                         }
-                        case "/control/pause": _control.Pause(); break;
-                        case "/control/resume": _control.Resume(); break;
+                        case "/control/pause": ApplyItemAction(_control.Pause); break;
+                        case "/control/resume": ApplyItemAction(_control.Resume); break;
                         case "/control/seek":
-                            _control.Seek(cjson.GetProperty("position").GetInt64());
+                            var seekTo = cjson.GetProperty("position").GetInt64();
+                            ApplyItemAction(() => _control.Seek(seekTo));
                             break;
                         case "/control/volume":
                             var vol = cjson.GetProperty("volume").GetInt32();
                             if (vol < 0 || vol > 100) { await Reply(ctx, 400, "{\"error\":\"volume 0-100\"}"); return; }
-                            _control.SetVolume(vol);
+                            ApplyItemAction(() => _control.SetVolume(vol));
                             break;
                         case "/control/mute": _control.Mute(cjson.GetProperty("mute").GetBoolean()); break;
                         case "/control/captions": _control.SetSpu(cjson.GetProperty("track").GetInt32()); break;
@@ -338,7 +363,9 @@ namespace ZephyrPlayer
                             await Reply(ctx, 404, "{}");
                             return;
                     }
-                    await Reply(ctx, 200, "{\"ok\":true}");
+                    if (mismatchedEpisode) await Reply(ctx, 409, "{\"error\":\"playback item changed\"}");
+                    else if (wokeForCurrentEpisode) await Reply(ctx, 200, "{\"ok\":true,\"woke\":true}");
+                    else await Reply(ctx, 200, "{\"ok\":true}");
                     return;
                 }
                 // Input receiver (protocol.md Input, HTTP POST fallback set): mouse /

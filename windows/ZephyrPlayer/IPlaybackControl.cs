@@ -1,6 +1,10 @@
 namespace ZephyrPlayer
 {
     public interface IAsyncPlaybackControl { System.Threading.Tasks.Task PlayAsync(string url,long? positionSeconds,string[] subtitles); }
+    public interface IPlaybackEpisodeControl
+    {
+        bool TryOnEpisode(string episodeId, System.Action action);
+    }
     public interface IPlaybackControl
     {
         void Play(string url, long? positionSeconds, string[] subtitles);

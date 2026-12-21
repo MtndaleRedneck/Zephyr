@@ -100,15 +100,21 @@ namespace ZephyrPlayer
 
         /// <summary>Library, /play and /control/play all start here. A failure of the CURRENT start ends loading and shows
         /// the error card before the exception reaches the caller; a superseded or stopped start never touches newer state.</summary>
-        public async System.Threading.Tasks.Task PlayFromUrlAsync(string url, long? positionSeconds, string[] subtitles, bool offerStartOver = false)
+        public async System.Threading.Tasks.Task<string?> PlayFromUrlAsync(string url, long? positionSeconds, string[] subtitles, bool offerStartOver = false)
         {
             var generation = ++_playGeneration;
+            _playbackEpisode = null; // the preceding item is no longer a valid transport target
+            var episode = Guid.NewGuid().ToString("N");
             DropEndOfMovieSleep();
             HideResumeNotice();
             _startOverGeneration = offerStartOver ? generation : 0;
             _lastStart = (url, positionSeconds, (string[])subtitles.Clone(), offerStartOver);
             StartCount++;
-            try { await StartPlaybackAsync(generation, url, positionSeconds, subtitles); }
+            try
+            {
+                await StartPlaybackAsync(generation, url, positionSeconds, subtitles, episode);
+                return await Dispatcher.InvokeAsync(() => generation == _playGeneration && _playbackEpisode == episode ? episode : null);
+            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 await Dispatcher.InvokeAsync(() => FailStart(generation, ex));
@@ -116,7 +122,7 @@ namespace ZephyrPlayer
             }
         }
 
-        private async System.Threading.Tasks.Task StartPlaybackAsync(int generation, string url, long? positionSeconds, string[] subtitles)
+        private async System.Threading.Tasks.Task StartPlaybackAsync(int generation, string url, long? positionSeconds, string[] subtitles, string episode)
         {
             _preparation?.Cancel();
             LastStartFailure = null;
@@ -130,7 +136,7 @@ namespace ZephyrPlayer
             }
             catch (OperationCanceledException) when (generation == _playGeneration) { throw new TimeoutException("Movie preparation timed out. Check the phone connection."); }
             finally { await Dispatcher.InvokeAsync(() => { if (ReferenceEquals(_preparation, timeout)) _preparation = null; }); }
-            await Dispatcher.InvokeAsync(() => CompletePreparedPlayback(source, generation, timeout.IsCancellationRequested, url, positionSeconds));
+            await Dispatcher.InvokeAsync(() => CompletePreparedPlayback(source, generation, timeout.IsCancellationRequested, url, positionSeconds, episode));
         }
 
         /// <summary>Settings-write failure: the app's own dark dialog, not the stock light MessageBox.</summary>

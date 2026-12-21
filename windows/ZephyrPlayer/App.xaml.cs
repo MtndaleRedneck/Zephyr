@@ -243,7 +243,7 @@ namespace ZephyrPlayer
             // gives them the same payload - starting a URL must always be visible).
             SelfUpdate.CleanOldDownloads();
             SafeMediaSource.CleanOldSubtitles();
-            System.Threading.Tasks.Task ShowPlayerAndPlay(string url, long? pos, string[] subs)
+            System.Threading.Tasks.Task<string?> ShowPlayerAndPlay(string url, long? pos, string[] subs)
             {
                 EnsurePlayer();
                 _home?.Hide();
@@ -310,7 +310,9 @@ namespace ZephyrPlayer
                 control: new MainWindowPlaybackControl(_player, player,
                     showForPlayback: () => { EnsurePlayer(); _home?.Hide(); _player!.Show(); }),
                 settings: settings,
-                secure: true);
+                secure: true,
+                onPlayWithEpisode: (url, pos, subs) =>
+                    Current.Dispatcher.InvokeAsync(() => ShowPlayerAndPlay(url, pos, subs)).Task.Unwrap());
             // Firewall + listen permission (round-6 N-8): the per-user installer never
             // adds them, so the FIRST run explains and asks Windows once. Declining
             // closes the app cleanly (retry on next launch) instead of failing the

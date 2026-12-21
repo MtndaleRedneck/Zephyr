@@ -6,36 +6,58 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 class PlaybackRoutingTest {
- @Test fun notificationVolumeUsesFreshSourceAndDropsReplacedTarget() = runBlocking {
-  val old = TlsFakePlayer.server()
-  val replacement = TlsFakePlayer.server()
-  val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+ @Test fun notificationVolumeUsesTheRenderedNativeSource() {
+  val player = TlsFakePlayer.server()
+  val inst = InstrumentationRegistry.getInstrumentation()
+  val ctx = inst.targetContext
   val store = Store(ctx)
-  val cachedVlc = VlcStatus("playing", "Old VLC", 0, 0, 51, false, emptyList())
+  val service = android.content.Intent(ctx, MediaControlsService::class.java)
+  val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+  val status = """{"state":"playing","title":"Fixture movie","length":120,"volume":80}"""
+  fun awaitCard(): android.app.Notification {
+   val deadline = android.os.SystemClock.elapsedRealtime() + 8000
+   while (android.os.SystemClock.elapsedRealtime() < deadline) {
+    val n = nm.activeNotifications.firstOrNull { it.id == 101 }?.notification
+    if (n?.contentView != null) return n
+    Thread.sleep(50)
+   }
+   error("Zephyr volume requires a rendered card")
+  }
   try {
+   FixtureTeardown.cleanup(ctx)
+   androidx.test.uiautomator.UiDevice.getInstance(inst)
+       .executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS")
+   store.lockScreenControls = true
    store.selectedSource = Source.VLC
-   ZephyrTestSeed.seed(store, "127.0.0.1", old.port)
+   ZephyrTestSeed.seed(store, "127.0.0.1", player.port)
    store.selectedSource = Source.ZEPHYR
-   old.enqueue(MockResponse().setBody("""{"volume":80}"""))
-   old.enqueue(MockResponse().setBody("{}"))
-   assertTrue(MediaControlsPlayback.volumeBy(store, Vlc.VOLUME_STEP, cachedVlc) {})
-   assertEquals("/control/status", old.takeRequest(2, TimeUnit.SECONDS)?.path)
-   val volume = old.takeRequest(2, TimeUnit.SECONDS)!!
+   MediaControlsService.testVisibleDiscovery = true
+   MediaControlsService.disablePeriodicPoll = true
+   player.enqueue(MockResponse().setBody(status))
+   ctx.startService(service)
+   val readyBy = android.os.SystemClock.elapsedRealtime() + 5000
+   while (MediaControlsService.requestObservedPoll == null && android.os.SystemClock.elapsedRealtime() < readyBy) Thread.sleep(25)
+   val polled = java.util.concurrent.CountDownLatch(1)
+   checkNotNull(MediaControlsService.requestObservedPoll).invoke { polled.countDown() }
+   assertTrue(polled.await(5, TimeUnit.SECONDS))
+   val row = awaitCard().contentView
+   assertEquals("/control/status", player.takeRequest(2, TimeUnit.SECONDS)?.path)
+   player.enqueue(MockResponse().setBody(status))
+   player.enqueue(MockResponse().setBody("{}"))
+   player.enqueue(MockResponse().setBody(status))
+   inst.runOnMainSync {
+    val view = row.apply(ctx, android.widget.FrameLayout(ctx))
+    assertTrue(view.findViewById<android.view.View>(R.id.btn_vol_up).performClick())
+   }
+   assertEquals("/control/status", player.takeRequest(2, TimeUnit.SECONDS)?.path)
+   val volume = checkNotNull(player.takeRequest(2, TimeUnit.SECONDS))
    assertEquals("/control/volume", volume.path)
    assertEquals(85, org.json.JSONObject(volume.body.readUtf8()).getInt("volume"))
-
-   old.enqueue(MockResponse().setHeadersDelay(2, TimeUnit.SECONDS).setBody("""{"volume":80}"""))
-   val command = async(Dispatchers.IO) { MediaControlsPlayback.volumeBy(store, Vlc.VOLUME_STEP, cachedVlc) { fail("stale status posted") } }
-   assertEquals("/control/status", old.takeRequest(2, TimeUnit.SECONDS)?.path)
-   ZephyrTestSeed.seed(store, "127.0.0.1", replacement.port)
-   assertFalse(command.await())
-   assertNull("no volume write to the previous target", old.takeRequest(1, TimeUnit.SECONDS))
-   assertNull("no redirected write to the replacement", replacement.takeRequest(1, TimeUnit.SECONDS))
   } finally {
-   store.selectedSource = Source.VLC
-   ZephyrTestSeed.clear(store)
-   old.shutdown()
-   replacement.shutdown()
+   ctx.stopService(service)
+   MediaControlsService.disablePeriodicPoll = false
+   FixtureTeardown.cleanup(ctx)
+   player.shutdown()
   }
  }
  @Test fun noStatusDoesNotInventSeekOrVolumeAndBackgroundUsesSelectedPlayer() = runBlocking {

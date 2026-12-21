@@ -190,9 +190,10 @@ object ZephyrClient {
     /** The PC removed this phone's pairing: distinct from an outage so the app can say "pair again". */
     class BadToken : java.io.IOException("This phone isn't paired with Zephyr Player anymore. Pair again in Settings.")
 
-    private fun post(t: com.bingemote.Store.ZephyrTarget, path: String, json: JSONObject? = null) {
+    private fun post(t: com.bingemote.Store.ZephyrTarget, path: String, json: JSONObject? = null, expectedEpisode: String? = null) {
         val a = authReq(t, path)
         val req = a.builder
+            .apply { expectedEpisode?.let { header("X-Expected-Playback-Id", it) } }
             .post((json ?: JSONObject()).toString().toRequestBody("application/json".toMediaType()))
             .build()
         exec(Kind.NORMAL, a.id, req).use { resp ->
@@ -247,12 +248,12 @@ object ZephyrClient {
 
     // ---- Control (protocol.md Control) ----
 
-    fun pause(t: com.bingemote.Store.ZephyrTarget) = post(t, "/control/pause")
-    fun resume(t: com.bingemote.Store.ZephyrTarget) = post(t, "/control/resume")
-    fun seek(t: com.bingemote.Store.ZephyrTarget, positionSec: Long) =
-        post(t, "/control/seek", JSONObject().put("position", positionSec))
-    fun volume(t: com.bingemote.Store.ZephyrTarget, volume: Int) =
-        post(t, "/control/volume", JSONObject().put("volume", volume))
+    fun pause(t: com.bingemote.Store.ZephyrTarget, expectedEpisode: String? = null) = post(t, "/control/pause", expectedEpisode = expectedEpisode)
+    fun resume(t: com.bingemote.Store.ZephyrTarget, expectedEpisode: String? = null) = post(t, "/control/resume", expectedEpisode = expectedEpisode)
+    fun seek(t: com.bingemote.Store.ZephyrTarget, positionSec: Long, expectedEpisode: String? = null) =
+        post(t, "/control/seek", JSONObject().put("position", positionSec), expectedEpisode)
+    fun volume(t: com.bingemote.Store.ZephyrTarget, volume: Int, expectedEpisode: String? = null) =
+        post(t, "/control/volume", JSONObject().put("volume", volume), expectedEpisode)
     fun mute(t: com.bingemote.Store.ZephyrTarget, mute: Boolean) =
         post(t, "/control/mute", JSONObject().put("mute", mute))
     fun captions(t: com.bingemote.Store.ZephyrTarget, track: Int) =
@@ -298,7 +299,7 @@ object ZephyrClient {
         post(t, "/input/type", JSONObject().put("text", text))
 
     /** POST /play - ask the player to open the stream. */
-    fun play(t: com.bingemote.Store.ZephyrTarget, url: String, subtitles: List<String>, position: Long? = null, beforeSend: () -> Unit = {}) {
+    fun play(t: com.bingemote.Store.ZephyrTarget, url: String, subtitles: List<String>, position: Long? = null, beforeSend: () -> Unit = {}): String? {
         val body = JSONObject()
             .put("url", url)
             .put("subtitles", JSONArray(subtitles))
@@ -314,8 +315,9 @@ object ZephyrClient {
             if (resp.code == 401) throw BadToken()
             if (!resp.isSuccessful) throw java.io.IOException("Player returned ${resp.code}")
             // Dark PC screen: the player only woke the screen and did NOT start the movie.
-            val woke = try { JSONObject(resp.body?.string().orEmpty()).optBoolean("woke", false) } catch (_: Exception) { false }
-            if (woke) throw ScreenWoke()
+            val reply = try { JSONObject(resp.body?.string().orEmpty()) } catch (_: Exception) { null }
+            if (reply?.optBoolean("woke", false) == true) throw ScreenWoke()
+            return com.bingemote.HostedPlaybackIds.native(reply?.optString("episodeId"))
         }
     }
 
