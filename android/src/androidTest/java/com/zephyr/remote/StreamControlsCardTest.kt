@@ -95,6 +95,51 @@ class StreamControlsCardTest {
         val delete: android.app.PendingIntent, val ongoing: Boolean)
     private data class SharedClear(val serial: Long, val generation: String?)
 
+    private fun tracePausedSwipe(device: androidx.test.uiautomator.UiDevice, stage: String, x: Int, y: Int) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val n = card(StreamService.NOTIF_ID)
+        val key = nm().activeNotifications.firstOrNull { it.id == StreamService.NOTIF_ID }?.key
+        val channel = n?.let { nm().getNotificationChannel(it.channelId) }
+        val root = inst.uiAutomation.rootInActiveWindow
+        val hit = mutableListOf<String>()
+        var visitCount = 0
+        fun walk(node: android.view.accessibility.AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 24 || visitCount++ > 300) return
+            val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+            val viewId = node.viewIdResourceName.orEmpty()
+            val isRow = viewId == "com.android.systemui:id/expandableNotificationRow"
+            if (bounds.contains(x, y) && (isRow || node.isClickable || node.isScrollable)) {
+                hit += "$depth:$viewId:${node.className}:$bounds:actions=${node.actionList.map { it.id }}"
+            }
+            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        android.util.Log.i("SwipeProof", "$stage active key=$key channel=${n?.channelId} configuredImportance=${channel?.importance} flags=${n?.flags} render=${n?.extras?.getLong("com.bingemote.playback_shade.RENDER_SERIAL")} root=${root?.packageName} touch=$x,$y")
+        hit.take(16).forEach { android.util.Log.i("SwipeProof", "$stage hit $it") }
+        val records = device.executeShellCommand("dumpsys notification").lineSequence().toList()
+        var record = false
+        var count = 0
+        records.forEach { line ->
+            val t = line.trim()
+            if (t.startsWith("NotificationRecord(")) {
+                record = key != null && t.contains("key=$key")
+                if (record && count++ < 8) android.util.Log.i("SwipeProof", "$stage ranked $t")
+            } else if (record && (t.startsWith("mImportance=") || t.startsWith("mInitialImportance=") ||
+                t.startsWith("mImportanceExplanation=") || t.startsWith("mIntercept=") ||
+                t.startsWith("mRankingTimeMs=") || t.startsWith("mGlobalSortKey="))) {
+                android.util.Log.i("SwipeProof", "$stage ranked $t")
+            }
+        }
+        device.executeShellCommand("dumpsys input").lineSequence().map { it.trim() }.filter {
+            it.startsWith("FocusedWindow:") || it.startsWith("FocusedApplication:") ||
+                it.startsWith("TouchStatesByDisplay:") || it.startsWith("Touch state:")
+        }.take(12).forEach { android.util.Log.i("SwipeProof", "$stage dispatcher $it") }
+        device.executeShellCommand("dumpsys activity service com.android.systemui/.SystemUIService NotificationDismissibilityProvider")
+            .lineSequence().map { it.trim() }.filter { t ->
+                t.startsWith("non-dismissible entries") || (key != null && t == key)
+            }.take(10).forEach { android.util.Log.i("SwipeProof", "$stage dismiss-list $it") }
+    }
+
     private fun sharedSwipeFrame(): SharedSwipeFrame? {
         val generation = StreamService.currentNotificationGeneration() ?: return null
         val n = card(StreamService.NOTIF_ID) ?: return null
@@ -1037,10 +1082,12 @@ class StreamControlsCardTest {
                 val evidence = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
                 java.io.File(evidence, "reference-state.txt").writeText(referenceState)
                 android.util.Log.i("SwipeProof", "reference positive: toggle=$referenceState row=${referenceRow.visibleBounds} y=$y flags=${card(StreamService.NOTIF_ID)?.flags}")
+                tracePausedSwipe(device, "reference-before", device.displayWidth * 8 / 10, y)
                 assertTrue(device.swipe(device.displayWidth * 8 / 10, y, device.displayWidth / 20, y, 10))
                 assertTrue("the swiped control is no longer visible in the shade", device.wait(
                     androidx.test.uiautomator.Until.gone(androidx.test.uiautomator.By.desc("Play")), 5000))
                 waitFor("shared controls disappear", 5000, { barDiag() }) { !controlsCardOn(StreamService.NOTIF_ID) }
+                tracePausedSwipe(device, "reference-after", device.displayWidth * 8 / 10, y)
                 org.junit.Assert.assertEquals("absence alone does not credit a clear", beforeClear,
                     com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx))
                 poll() // verified unchanged Paused, absence is ambiguous
@@ -1134,16 +1181,19 @@ class StreamControlsCardTest {
             val leasedNotification = card(StreamService.NOTIF_ID)
             android.util.Log.i("SwipeProof", "reference path $fromX,$y to $toX,$y steps=10, serial=${lease.serial} flags=${leasedNotification?.flags}")
             try {
+                tracePausedSwipe(device, "unheld-before", fromX, y)
                 assertTrue("established right-to-left physical gesture injected", device.swipe(fromX, y, toX, y, 10))
                 assertTrue("leased controls disappear from the actual shade", device.wait(
                     androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
                 org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
                     SharedClear(lease.serial, lease.generation), delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
+                tracePausedSwipe(device, "unheld-after", fromX, y)
             } catch (failure: Throwable) {
                 runCatching {
                     val out = java.io.File(ctx.filesDir, "swipe-proof").apply { mkdirs() }
                     device.takeScreenshot(java.io.File(out, "leased.png"))
                     device.dumpWindowHierarchy(java.io.File(out, "leased.xml"))
+                    tracePausedSwipe(device, "unheld-after-fail", fromX, y)
                     android.util.Log.i("SwipeProof", "reference path after: frame=${sharedSwipeFrame()} receipts=$delivered seeks=${stub.commands.count { it.contains("command=seek") }} before=$seeksBefore")
                 }
                 throw failure
