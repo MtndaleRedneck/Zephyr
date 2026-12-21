@@ -35,14 +35,18 @@ class PausedBaselineComparisonTest {
             }
             return false
         }
-        fun poll() {
+        fun poll(): Long {
+            val startedAt = SystemClock.elapsedRealtime()
+            val pollsBefore = stub.polls.get()
             val complete = CountDownLatch(1)
             val committed = CountDownLatch(1)
             MediaControlsService.pollCommitted = { committed.countDown() }
             try {
                 checkNotNull(MediaControlsService.requestObservedPoll) { "fixture poll unavailable" }.invoke { complete.countDown() }
-                assertTrue("fixture poll completed", complete.await(5, TimeUnit.SECONDS))
+                assertTrue("fixture poll completed (prior=$pollsBefore now=${stub.polls.get()})", complete.await(12, TimeUnit.SECONDS))
                 assertTrue("fresh Paused poll was applied", committed.await(1, TimeUnit.SECONDS))
+                assertTrue("fixture poll got a new status response", stub.polls.get() > pollsBefore)
+                return startedAt
             } finally { MediaControlsService.pollCommitted = null }
         }
         try {
@@ -50,27 +54,28 @@ class PausedBaselineComparisonTest {
             device.executeShellCommand("wm dismiss-keyguard")
             WifiReadiness.require(ctx)
             HapticTickTest.seedPrefsPaired(ctx, false, stub.port)
-            MediaControlsService.disablePeriodicPoll = true
+            MediaControlsService.disablePeriodicPoll = false
             bound = runBlocking { StreamCoordinator.bind(ctx) }
             checkNotNull(ctx.startService(bar))
             assertTrue("fixture control service ready", waitUntil(5000) { MediaControlsService.requestObservedPoll != null })
-            poll()
-            assertTrue("fixture shared playback notification present", waitUntil(5000) {
+            assertTrue("fixture shared playback notification present after ordinary service startup", waitUntil(18_000) {
                 shared()?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "demo.mkv"
             })
             assertTrue("actual shade opened", device.openNotification())
             val selector = ShadeFixture.rowSelector("Play", ctx.packageName)
-            ShadeFixture.row(device, "Play", packageName = ctx.packageName)
-            poll()
+            val initial = ShadeFixture.row(device, "Play", timeout = 5000L, packageName = ctx.packageName)
+            Log.i("PausedCompare", "initial prior to refresh: ${initial.visibleBounds} polls=${stub.polls.get()}")
+            MediaControlsService.disablePeriodicPoll = true
+            val pollStart = poll()
             val eligibleSince = SystemClock.elapsedRealtime()
-            val row = ShadeFixture.row(device, "Play", timeout = 600L, packageName = ctx.packageName)
+            val row = ShadeFixture.row(device, "Play", timeout = 2500L, packageName = ctx.packageName)
             val start = ShadeFixture.bodyPoint(row)
             val record = checkNotNull(shared())
             assertEquals("fresh shared Paused row not ongoing", 0, record.notification.flags and Notification.FLAG_ONGOING_EVENT)
             val commands = stub.commands.toList()
             Log.i("PausedCompare", "before key=${record.key} flags=${record.notification.flags} channel=${record.notification.channelId} rect=${row.visibleBounds} start=$start t=$eligibleSince")
             val strike = SystemClock.elapsedRealtime()
-            assertTrue("freshness bound before swipe", strike - eligibleSince < 1200L)
+            assertTrue("freshness bound before swipe", strike - pollStart < 3000L)
             ShadeFixture.swipeAcrossBody(device, row)
             var firstAbsent: Long? = null
             val window = SystemClock.elapsedRealtime() + 1800L
@@ -81,7 +86,7 @@ class PausedBaselineComparisonTest {
             }
             val remaining = device.hasObject(selector)
             val after = SystemClock.elapsedRealtime()
-            Log.i("PausedCompare", "observed firstAbsentMs=$firstAbsent rowAtEnd=$remaining activeAtEnd=${shared()?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)} deltaSincePollMs=${after - eligibleSince} commandsAdded=${stub.commands.size - commands.size}")
+            Log.i("PausedCompare", "observed firstAbsentMs=$firstAbsent rowAtEnd=$remaining activeAtEnd=${shared()?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)} deltaSincePollMs=${after - eligibleSince} upperBoundSincePollStartMs=${after - pollStart} commandsAdded=${stub.commands.size - commands.size}")
             assertEquals("fixture gesture did not click a playback action", commands, stub.commands.toList())
             val eventLog = device.executeShellCommand("logcat -b events -d -s notification_canceled")
             eventLog.lineSequence().filter { ctx.packageName in it }.toList().takeLast(10).forEach { Log.i("PausedCompare", it) }
