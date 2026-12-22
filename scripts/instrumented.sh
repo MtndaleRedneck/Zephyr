@@ -132,8 +132,8 @@ for cls in $CLASSES; do
   if [ "$cls" = com.zephyr.remote.HostedShadeWriterLifecycleTest ]; then
     hosted_report="instrument-results/$(basename "$cls").txt"
     if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_RESULT: shortMsg|Process crashed' "$hosted_report" ||
-       ! tr -d '\r' < "$hosted_report" | grep -qx 'OK (13 tests)'; then
-      echo "HOSTED-SHADE RUNTIME GATE FAIL: all 13 debug opt-in tests must pass"
+       ! tr -d '\r' < "$hosted_report" | grep -qx 'OK (14 tests)'; then
+      echo "HOSTED-SHADE RUNTIME GATE FAIL: all 14 debug opt-in tests must pass"
       FAIL=1
     fi
   fi
