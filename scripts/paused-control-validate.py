@@ -18,7 +18,6 @@ RET = re.compile(r"phase=ACTION_RETURN;handled=(true|false)")
 END = re.compile(r"phase=END;receipt=(EXACT|NONE_RECORDED|MULTIPLE|DIFFERENT);ledger=(AT_SELECTED|BELOW_SELECTED|ABOVE_SELECTED)")
 I32 = r"(?:0|-?[1-9][0-9]{0,9})"
 CANCELED = re.compile(r"\[([^,\[\]\r\n]+)," + ",".join("(%s)" % I32 for _ in range(6)) + r",([^,\[\]\r\n]+)\]")
-INSTRUMENT_BAD = ("FAILURES!!!", "INSTRUMENTATION_FAILED", "Process crashed", "INSTRUMENTATION_RESULT: shortMsg", "INSTRUMENTATION_STATUS_CODE: -")
 
 
 def main():
@@ -79,13 +78,13 @@ def main():
             bad("STDERR_" + e.split(".")[0].upper())
 
     ins = [l.rstrip("\r") for l in read("instrument.out")]
-    joined = "\n".join(ins)
-    ins_bad = any(b in joined for b in INSTRUMENT_BAD) or any(l.startswith("FAILURES") for l in ins)
-    ok1 = [l for l in ins if l == "OK (1 test)"]
+    # Allowlist, not a denylist: the only lines a clean single-test `am instrument -w` run may print.
     exit_rows = [l for l in ins if l.startswith("INSTRUMENT_EXIT=")]
     if len(exit_rows) != 1 or ins[-1:] != exit_rows:
         bad("INSTRUMENT_EXIT_FRAME")
-    instrument_ok = exit_rows[0] == "INSTRUMENT_EXIT=0" and len(ok1) == 1 and not ins_bad
+    ok1 = [l for l in ins if l == "OK (1 test)"]
+    stray = [l for l in ins if l not in ("", "OK (1 test)") and not l.startswith("INSTRUMENT_EXIT=")]
+    instrument_ok = exit_rows[0] == "INSTRUMENT_EXIT=0" and len(ok1) == 1 and not stray
 
     def framed(rows, buf, tag):
         rows = [r.rstrip("\r") if False else r for r in rows]
@@ -133,23 +132,18 @@ def main():
     handled = phases[1][4][0]
     receipt, ledger = phases[2][4]
     ts_begin, ts_end = phases[0][1], phases[2][1]
-    target_prefix = "[%s|%s|%s|null|" % (USER, o.pkg, NOTIF_ID)
     exact_key = "%s|%s|%s|null|%s" % (USER, o.pkg, NOTIF_ID, uid)
     window_reasons = []
     for ts, pid, tid, msg in event_rows:
-        if msg.startswith(target_prefix) or ("|%s|" % o.pkg) in msg.split(",")[0]:
-            m = CANCELED.fullmatch(msg)
-            if not m:
-                bad("MALFORMED_TARGET_EVENT")
-            if any(not -(2 ** 31) <= int(v) < 2 ** 31 for v in m.groups()[1:7]):
-                bad("MALFORMED_TARGET_EVENT")
-            if m[1] != exact_key:
-                # another target-package row (other uid, id, tag or user) is outside the exact key; never counted
-                continue
-            if ts in (ts_begin, ts_end):
-                bad("EVENT_TIMESTAMP_TIE")
-            if ts_begin < ts < ts_end:
-                window_reasons.append(m[2])
+        m = CANCELED.fullmatch(msg)
+        if not m or any(not -(2 ** 31) <= int(v) < 2 ** 31 for v in m.groups()[1:7]):
+            bad("MALFORMED_EVENT_ENVELOPE")
+        if m[1] != exact_key:
+            continue  # a complete, valid row for some other key (any package) is never counted
+        if ts in (ts_begin, ts_end):
+            bad("EVENT_TIMESTAMP_TIE")
+        if ts_begin < ts < ts_end:
+            window_reasons.append(m[2])
     n2 = window_reasons.count("2")
     if not window_reasons:
         reason2 = "NONE_RECORDED"

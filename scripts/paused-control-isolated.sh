@@ -7,14 +7,18 @@ TESTPKG=com.zephyr.remote.debug.test
 RUNNER=androidx.test.runner.AndroidJUnitRunner
 SEL=com.zephyr.remote.PausedShadeAccessibilityControlTest#samePausedLeaseAccessibilityDismissControl
 OUT=paused-control-out
-RAW=$(mktemp -d)
-mkdir -p "$OUT"
-rm -f "$OUT/categories.txt"
+RAW=$(mktemp -d) || { echo "isolated run invalid: mktemp"; exit 1; }
+[ -d "$RAW" ] || { echo "isolated run invalid: raw dir"; exit 1; }
+mkdir -p "$OUT" || { echo "isolated run invalid: mkdir"; exit 1; }
+[ -d "$OUT" ] || { echo "isolated run invalid: out dir"; exit 1; }
+rm -f "$OUT/categories.txt" || { echo "isolated run invalid: stale verdict"; exit 1; }
+[ ! -e "$OUT/categories.txt" ] || { echo "isolated run invalid: stale verdict remains"; exit 1; }
 fail() { echo "VERDICT=INCOMPLETE:$1" > "$OUT/categories.txt"; echo "isolated run invalid: $1"; exit 1; }
 adb install -r android/build/outputs/apk/debug/app-debug.apk || fail INSTALL_APP
 adb install -r android/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || fail INSTALL_TEST
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || fail GRANT
 adb shell settings put global hide_error_dialogs 1 || fail SETTINGS
+adb shell settings get global hide_error_dialogs | tr -d '\r' | grep -qx 1 || fail SETTINGS_READBACK
 adb shell wm size 1080x2310 || fail WM_SIZE
 adb shell wm density 480 || fail WM_DENSITY
 adb shell wm size | tr -d '\r' | grep -qx 'Override size: 1080x2310' || fail WM_SIZE_READBACK
