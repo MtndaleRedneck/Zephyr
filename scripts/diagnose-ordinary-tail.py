@@ -183,7 +183,7 @@ def project(path):
     passed = True
     for klass in METHODS:
         stem = klass.split(".")[-1]
-        record = Path("instrument-results") / (stem + ".txt")
+        record = Path("instrument-results") / (klass + ".txt")
         if record.exists() and record.stat().st_size <= BOUND:
             result, method, category = summarize(klass, record.read_bytes(), klass in transport)
         else:
