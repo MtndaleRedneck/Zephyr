@@ -50,7 +50,22 @@ import org.junit.runner.RunWith
 /** Isolated production-flag phone-path check with a synthetic pinned native PC endpoint. No physical swipe claim. */
 @RunWith(AndroidJUnit4::class)
 class HostedNativeProductionDismissalTest {
+    private enum class Phase { SETUP, IDENTITY_HANDOFF, NATIVE_REMOVAL, RECEIPT, RECOVERY, CLEANUP }
+
     @Test fun nativeWireIdentityAndSystemUiDismissalReachProductionWriter() {
+        // The ordinary all-class tooling may discover this test. The dedicated
+        // runner requires named success and cannot accept assumption status.
+        assumeTrue(InstrumentationRegistry.getArguments().getString("hosted_production_dismissal") == "isolated_api34")
+        var phase = Phase.SETUP
+        try {
+            verifyProductionPhonePath { phase = it }
+        } catch (failure: Throwable) {
+            // Only the fixed phase goes into public CI; the raw cause stays in the private runner capture.
+            throw AssertionError("ZE_HOSTED_TEST_PHASE/${phase.name}", failure)
+        }
+    }
+
+    private fun verifyProductionPhonePath(phase: (Phase) -> Unit) {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         val device = UiDevice.getInstance(inst)
@@ -63,9 +78,6 @@ class HostedNativeProductionDismissalTest {
         val stream = Intent(ctx, StreamService::class.java)
         val bar = Intent(ctx, MediaControlsService::class.java)
         val fixtureBytes = ByteArray(256) { (it % 53).toByte() }
-        // Ordinary all-class tooling may discover this class. The dedicated raw
-        // runner requires a named success and cannot accept its assumption status.
-        assumeTrue(InstrumentationRegistry.getArguments().getString("hosted_production_dismissal") == "isolated_api34")
         check(BuildConfig.HOSTED_SHADE_PRODUCTION && !StreamService.enableHostedPrototypeForTest &&
             !MediaControlsService.testVisibleDiscovery && Build.VERSION.SDK_INT == 34 && Build.HARDWARE == "ranchu" &&
             "x86_64" in Build.SUPPORTED_ABIS && ctx.packageName == "com.zephyr.remote.debug") {
@@ -73,6 +85,7 @@ class HostedNativeProductionDismissalTest {
         }
         val pc = TlsFakePlayer.server()
         val fixture = File(ctx.cacheDir, "hosted-production-diagnostic.bin").apply { writeBytes(fixtureBytes) }
+        var primary: Throwable? = null
         try {
             pc.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
@@ -97,6 +110,7 @@ class HostedNativeProductionDismissalTest {
             store.selectedSource = Source.ZEPHYR
             ActivityScenario.launch(MainActivity::class.java).use {
                 check(ctx.startService(bar) != null) { "production controls service did not start" }
+                phase(Phase.IDENTITY_HANDOFF)
                 val (url, generation) = runBlocking {
                     val bound = StreamCoordinator.bind(ctx)
                     try {
@@ -139,14 +153,19 @@ class HostedNativeProductionDismissalTest {
                         if (accepted) receipts.offer(PlaybackCardDismissal.dismissedThrough(ctx) to StreamService.currentNotificationGeneration())
                     }
                 }
+                phase(Phase.NATIVE_REMOVAL)
                 assertTrue("stock SystemUI shade opens", device.openNotification())
                 PausedSystemUiDismissal.dismiss(inst, device, checkNotNull(frame.deleteIntent), 2500) { receipts.isEmpty() }
+                phase(Phase.RECEIPT)
                 assertEquals("native SystemUI receipt names exactly the production frame", serial to generation,
                     receipts.poll(3, TimeUnit.SECONDS))
+                phase(Phase.RECOVERY)
                 waitFor("production writer restores the same Serving key after real dismissal") {
                     single()?.channelId == StreamService.CHANNEL && StreamService.currentNotificationGeneration() == generation
                 }
+                phase(Phase.RECEIPT)
                 assertEquals(serial, PlaybackCardDismissal.dismissedThrough(ctx))
+                phase(Phase.RECOVERY)
                 readRange(url, fixtureBytes, 40)
                 pcState.set("playing")
                 waitFor("matching fresh Playing restores production controls") {
@@ -155,15 +174,25 @@ class HostedNativeProductionDismissalTest {
                 }
                 assertFalse("no second accepted dismissal", receipts.isNotEmpty())
             }
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
         } finally {
-            device.pressHome()
-            inst.runOnMainSync { MediaControlsService.deleteDispositionForTest = null }
-            ctx.stopService(bar)
-            ctx.stopService(stream)
+            if (primary == null) phase(Phase.CLEANUP)
             try {
-                waitFor("production fixture services stop") { !StreamService.serving && !MediaControlsService.testServiceAlive }
-            } finally {
-                try { ZephyrTestSeed.cleanup(ctx) } finally { pc.close(); fixture.delete() }
+                device.pressHome()
+                inst.runOnMainSync { MediaControlsService.deleteDispositionForTest = null }
+                ctx.stopService(bar)
+                ctx.stopService(stream)
+                try {
+                    waitFor("production fixture services stop") { !StreamService.serving && !MediaControlsService.testServiceAlive }
+                } finally {
+                    try { ZephyrTestSeed.cleanup(ctx) } finally { pc.close(); fixture.delete() }
+                }
+            } catch (cleanup: Throwable) {
+                val earlier = primary
+                if (earlier == null) throw cleanup
+                if (earlier !== cleanup) earlier.addSuppressed(cleanup)
             }
         }
     }
