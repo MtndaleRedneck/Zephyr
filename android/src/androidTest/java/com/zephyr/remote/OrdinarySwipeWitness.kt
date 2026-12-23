@@ -2,9 +2,14 @@ package com.zephyr.remote
 
 import android.app.Instrumentation
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.uiautomator.UiDevice
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Read-only witness for the synthetic ordinary swipe; never passes a failed assertion. */
 internal object OrdinarySwipeWitness {
@@ -39,6 +44,34 @@ internal object OrdinarySwipeWitness {
         }
         null
     }.getOrNull()
+
+    fun nativeShade(inst: Instrumentation, pkg: String, key: String?, started: Stamp, failed: Stamp): String {
+        val unknown = OrdinaryNativeShadeParser.UNKNOWN
+        val wallDelta = failed.wall - started.wall
+        val elapsedDelta = (failed.elapsedNanos - started.elapsedNanos) / 1_000_000
+        if (!isSyntheticFixture(pkg) || key == null || !OrdinaryNativeShadeParser.acceptsKey(key) ||
+            started.wall <= 0 || wallDelta !in 1..20_000 || elapsedDelta !in 1..20_000 ||
+            kotlin.math.abs(wallDelta - elapsedDelta) > 30) return unknown.fixed()
+        return runCatching {
+            // No raw buffer, key, or dynamic timestamp leaves this synthetic test process.
+            val command = "timeout 3s dumpsys activity service com.android.systemui/.SystemUIService " +
+                "NotificationStackScrollLayout NotifLog --tail 160"
+            val dump = inst.uiAutomation.executeShellCommand(command)
+            val out = ByteArrayOutputStream()
+            ParcelFileDescriptor.AutoCloseInputStream(dump).use { input ->
+                val buf = ByteArray(4096)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (out.size() + n > OrdinaryNativeShadeParser.LIMIT) return unknown.fixed()
+                    out.write(buf, 0, n)
+                }
+            }
+            val clock = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+            OrdinaryNativeShadeParser.parse(out.toString(Charsets.UTF_8.name()), key,
+                clock.format(Date(started.wall)), clock.format(Date(failed.wall))).fixed()
+        }.getOrDefault(unknown.fixed())
+    }
 
     fun userCancelSeen(device: UiDevice, key: String, started: Stamp, failed: Stamp): Reason2 = runCatching {
         // Matching stays in memory; shell receives no key, timestamp or external string.

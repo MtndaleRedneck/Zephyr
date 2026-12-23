@@ -14,6 +14,7 @@ status=$?
 if [ "$suite" = instrumented ]; then
   if ! python3 scripts/ordinary-fixed-witness.py "$capture" 2> "$capture.stderr"; then
     printf '%s\n' 'ZE_ZSWIPE1 witness_summary=UNAVAILABLE'
+    printf '%s\n' 'ZE_ZSWIPE2 witness_summary=UNAVAILABLE'
   fi
   rm -f -- "$capture.stderr"
 fi

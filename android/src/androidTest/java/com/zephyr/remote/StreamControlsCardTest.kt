@@ -1139,10 +1139,12 @@ class StreamControlsCardTest {
                 val dismissAction = if (sameFrame == true) OrdinarySwipeWitness.dismissAction(inst, ctx.packageName) else null
                 val reason2 = before?.let { OrdinarySwipeWitness.userCancelSeen(device, it.nativeKey, start, failed) }
                     ?: OrdinarySwipeWitness.Reason2.UNKNOWN
+                // Supplemental stack state is sampled before cleanup, after the prior witness samples.
+                val native = OrdinarySwipeWitness.nativeShade(inst, ctx.packageName, before?.nativeKey, start, failed)
                 "leased controls disappear from the actual shade | ZE_ZSWIPE1 reason2=$reason2;" +
                     "exactReceiptObservedByFailure=${exactAccepted ?: "unknown"};sameFrame=${sameFrame ?: "unknown"};" +
                     "dismissActionAtFailure=${dismissAction ?: "unknown"};preClearable=${before?.clearable ?: "unknown"};" +
-                    "preForeground=${before?.foreground ?: "unknown"};preNoClear=${before?.noClear ?: "unknown"}"
+                    "preForeground=${before?.foreground ?: "unknown"};preNoClear=${before?.noClear ?: "unknown"} | $native"
             }
             assertTrue(message, disappeared)
             org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
