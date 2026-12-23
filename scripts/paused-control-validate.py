@@ -12,6 +12,7 @@ NOTIF_ID = "4101"
 # Android 14 threadtime with epoch and usec: epoch seconds field is exactly 19 columns (%19lld), then 6 decimals.
 ROW = re.compile(r"^(?=[ 0-9]{19}\.) *([1-9][0-9]{8,11}\.[0-9]{6}) +([0-9]+) +([0-9]+) +([VDIWEF]) +(PausedShadeControl|notification_canceled) *: ([^\r\n]*)$")
 HEADER = re.compile(r"--------- (?:beginning of|switch to) (main|events)")
+TRANSCRIPT = re.compile(r"\n?com\.zephyr\.remote\.PausedShadeAccessibilityControlTest:\.\n\nTime: [0-9]+(?:[.,][0-9]+)?\n\nOK \(1 test\)\n(?:\n)*INSTRUMENT_EXIT=0")
 RECEIPT = "PausedControl remote=%s:OK"
 BEGIN = re.compile(r"phase=BEGIN;uid=(0|[1-9][0-9]{0,9})")
 RET = re.compile(r"phase=ACTION_RETURN;handled=(true|false)")
@@ -77,14 +78,22 @@ def main():
         if os.path.getsize(p) > 0:
             bad("STDERR_" + e.split(".")[0].upper())
 
-    ins = [l.rstrip("\r") for l in read("instrument.out")]
-    # Allowlist, not a denylist: the only lines a clean single-test `am instrument -w` run may print.
+    ins_raw = read("instrument.out")
+    # Line endings: either every row is LF-terminated, or every row is CRLF-terminated. Anything else is not clean output.
+    crlf = any(l.endswith("\r") for l in ins_raw)
+    if crlf and not all(l.endswith("\r") for l in ins_raw):
+        ending_ok = False
+    else:
+        ending_ok = True
+    ins = [l[:-1] if crlf else l for l in ins_raw]
+    if any("\r" in l for l in ins):
+        ending_ok = False
     exit_rows = [l for l in ins if l.startswith("INSTRUMENT_EXIT=")]
     if len(exit_rows) != 1 or ins[-1:] != exit_rows:
         bad("INSTRUMENT_EXIT_FRAME")
-    ok1 = [l for l in ins if l == "OK (1 test)"]
-    stray = [l for l in ins if l not in ("", "OK (1 test)") and not l.startswith("INSTRUMENT_EXIT=")]
-    instrument_ok = exit_rows[0] == "INSTRUMENT_EXIT=0" and len(ok1) == 1 and not stray
+    # Ordered, source-derived transcript of a clean single-test pretty `am instrument -w` run (AndroidX runner 1.6.2, JUnit 4.13.2):
+    # optional blank, class label with the success dot, blank, locale-formatted Time line, blank, OK summary, blanks, exit frame.
+    instrument_ok = ending_ok and TRANSCRIPT.fullmatch("\n".join(ins)) is not None
 
     def framed(rows, buf, tag):
         rows = [r.rstrip("\r") if False else r for r in rows]

@@ -17,11 +17,12 @@ def ev(sec_off, usec, key, reason, tail="10,10,0,-1,-1,NULL"):
 
 
 KEY = "0|%s|4101|null|10123" % PKG
+GOOD_INSTRUMENT = "\ncom.zephyr.remote.PausedShadeAccessibilityControlTest:.\n\nTime: 2.345\n\nOK (1 test)\n\nINSTRUMENT_EXIT=0\n"
 
 
 def good(case_dir):
     w = lambda n, t: open(os.path.join(case_dir, n), "w", newline="").write(t)
-    w("instrument.out", "\nOK (1 test)\n\nINSTRUMENT_EXIT=0\n")
+    w("instrument.out", GOOD_INSTRUMENT)
     for e in ("instrument.err", "main.err", "events.err"):
         w(e, "")
     main = ["--------- beginning of main",
@@ -125,6 +126,19 @@ run("stray benign line", sub("instrument.out", "\nOK (1 test)", "\nwarning\nOK (
 run("valid envelope row with package prefix only", ev_only([ev(2, 200000, KEY, 2), row(2, 250000, 900, 910, "notification_canceled", "[0|%s" % PKG)]), "INCOMPLETE:MALFORMED_EVENT_ENVELOPE", 1)
 run("garbage payload in events", ev_only([ev(2, 200000, KEY, 2), row(2, 250000, 900, 910, "notification_canceled", "[x")]), "INCOMPLETE:MALFORMED_EVENT_ENVELOPE", 1)
 run("failure line anywhere", sub("instrument.out", "\nOK (1 test)", "\nOK (1 test)\nProcess crashed"), "APP_NOT_ESTABLISHED", 1)
+run("locale comma time", sub("instrument.out", "Time: 2.345", "Time: 2,345"), "COMPLETE_POSITIVE", 0)
+run("no leading blank", sub("instrument.out", "\ncom.zephyr", "com.zephyr"), "COMPLETE_POSITIVE", 0)
+run("multiple trailing blanks", sub("instrument.out", "OK (1 test)\n\n", "OK (1 test)\n\n\n\n"), "COMPLETE_POSITIVE", 0)
+run("all CRLF", lambda d: open(os.path.join(d, "instrument.out"), "w", newline="").write(GOOD_INSTRUMENT.replace("\n", "\r\n")), "COMPLETE_POSITIVE", 0)
+run("mixed LF and CRLF", lambda d: open(os.path.join(d, "instrument.out"), "w", newline="").write(GOOD_INSTRUMENT.replace("Time: 2.345\n", "Time: 2.345\r\n")), "APP_NOT_ESTABLISHED", 1)
+run("double CR", lambda d: open(os.path.join(d, "instrument.out"), "w", newline="").write(GOOD_INSTRUMENT.replace("\n", "\r\r\n")), "APP_NOT_ESTABLISHED", 1)
+run("lone CR inside a line", sub("instrument.out", "Time: 2.345", "Time: 2.\r345"), "APP_NOT_ESTABLISHED", 1)
+run("missing time line", sub("instrument.out", "Time: 2.345\n\n", ""), "APP_NOT_ESTABLISHED", 1)
+run("wrong class label", sub("instrument.out", "PausedShadeAccessibilityControlTest:.", "OtherTest:."), "APP_NOT_ESTABLISHED", 1)
+run("two dots", sub("instrument.out", "ControlTest:.", "ControlTest:.."), "APP_NOT_ESTABLISHED", 1)
+run("duplicate OK", sub("instrument.out", "OK (1 test)\n", "OK (1 test)\nOK (1 test)\n"), "APP_NOT_ESTABLISHED", 1)
+run("OK after exit frame", sub("instrument.out", "INSTRUMENT_EXIT=0\n", "INSTRUMENT_EXIT=0\nOK (1 test)\n"), "INCOMPLETE:INSTRUMENT_EXIT_FRAME", 1)
+run("second exit frame", sub("instrument.out", "INSTRUMENT_EXIT=0\n", "INSTRUMENT_EXIT=0\nINSTRUMENT_EXIT=0\n"), "INCOMPLETE:INSTRUMENT_EXIT_FRAME", 1)
 run("two tests", sub("instrument.out", "OK (1 test)", "OK (2 tests)"), "APP_NOT_ESTABLISHED", 1)
 run("missing exit frame", sub("instrument.out", "INSTRUMENT_EXIT=0\n", ""), "INCOMPLETE:INSTRUMENT_EXIT_FRAME", 1)
 run("main out of run window", sub("main.txt", "%19d." % (BASE + 2), "%19d." % (BASE + 50)), "INCOMPLETE:OUT_OF_RUN_WINDOW", 1)
