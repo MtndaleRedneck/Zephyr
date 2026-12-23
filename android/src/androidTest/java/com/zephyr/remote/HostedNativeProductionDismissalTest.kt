@@ -16,6 +16,7 @@ import com.bingemote.MediaControlsService
 import com.bingemote.MovieStreamAdmission
 import com.bingemote.PinPolicy
 import com.bingemote.PlaybackCardDismissal
+import com.bingemote.ShadeFixture
 import com.bingemote.Source
 import com.bingemote.Store
 import com.bingemote.StreamTarget
@@ -50,7 +51,9 @@ import org.junit.runner.RunWith
 /** Isolated production-flag phone-path check with a synthetic pinned native PC endpoint. No physical swipe claim. */
 @RunWith(AndroidJUnit4::class)
 class HostedNativeProductionDismissalTest {
-    private enum class Phase { SETUP, IDENTITY_HANDOFF, NATIVE_REMOVAL, RECEIPT, RECOVERY, CLEANUP }
+    private enum class Phase {
+        SETUP, IDENTITY_HANDOFF, SHADE_READY, SELECT_LEASE, DISPATCH, RETIRE, OS_REASON, RECEIPT, RECOVERY, CLEANUP,
+    }
 
     @Test fun nativeWireIdentityAndSystemUiDismissalReachProductionWriter() {
         // The ordinary all-class tooling may discover this test. The dedicated
@@ -145,6 +148,11 @@ class HostedNativeProductionDismissalTest {
                 waitFor("production writer posts ongoing controls on one key") { controls(true) != null }
                 pcState.set("paused")
                 waitFor("same production hosted key contains a real Paused frame") { controls(false)?.deleteIntent != null }
+                phase(Phase.SHADE_READY)
+                device.executeShellCommand("wm dismiss-keyguard")
+                assertTrue("stock SystemUI shade opens", device.openNotification())
+                ShadeFixture.row(device, "Play", timeout = 5000, packageName = ctx.packageName)
+                phase(Phase.SELECT_LEASE)
                 val frame = checkNotNull(controls(false))
                 val serial = frame.extras.getLong(serialKey)
                 check(serial > 0)
@@ -153,9 +161,8 @@ class HostedNativeProductionDismissalTest {
                         if (accepted) receipts.offer(PlaybackCardDismissal.dismissedThrough(ctx) to StreamService.currentNotificationGeneration())
                     }
                 }
-                phase(Phase.NATIVE_REMOVAL)
-                assertTrue("stock SystemUI shade opens", device.openNotification())
-                PausedSystemUiDismissal.dismiss(inst, device, checkNotNull(frame.deleteIntent), 2500) { receipts.isEmpty() }
+                PausedSystemUiDismissal.dismissHosted(inst, device, checkNotNull(frame.deleteIntent), 5000,
+                    { phase(Phase.valueOf(it.name)) }) { receipts.isEmpty() }
                 phase(Phase.RECEIPT)
                 assertEquals("native SystemUI receipt names exactly the production frame", serial to generation,
                     receipts.poll(3, TimeUnit.SECONDS))

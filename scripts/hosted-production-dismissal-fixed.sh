@@ -64,7 +64,7 @@ elif not codes or codes[0] != 1:
 elif len(codes) != 2 or run != [-1] or driver_failure:
     print("NAMED_FINISH")
 elif codes[1] in (-1, -2):
-    marker = re.fullmatch(rb"java\.lang\.AssertionError: ZE_HOSTED_TEST_PHASE/(SETUP|IDENTITY_HANDOFF|NATIVE_REMOVAL|RECEIPT|RECOVERY|CLEANUP)", statuses[1][1])
+    marker = re.fullmatch(rb"java\.lang\.AssertionError: ZE_HOSTED_TEST_PHASE/(SETUP|IDENTITY_HANDOFF|SHADE_READY|SELECT_LEASE|DISPATCH|RETIRE|OS_REASON|RECEIPT|RECOVERY|CLEANUP)", statuses[1][1])
     print(marker[1].decode() if marker else "NAMED_ASSERTION")
 elif codes == [1, 0] and not any(s[1] for s in statuses) and transport == "0" and b"FAILURES!!!" not in raw:
     print("PASS")
@@ -74,6 +74,6 @@ B4RP
 ) || fail NAMED_PROTOCOL
 case "$phase" in
   PASS) printf '%s\n' 'ZE_HOSTED_PRODUCTION_GATE result=PASS' ;;
-  NAMED_PROTOCOL|NOT_EXERCISED|NAMED_START|NAMED_FINISH|NAMED_ASSERTION|SETUP|IDENTITY_HANDOFF|NATIVE_REMOVAL|RECEIPT|RECOVERY|CLEANUP) fail "$phase" ;;
+  NAMED_PROTOCOL|NOT_EXERCISED|NAMED_START|NAMED_FINISH|NAMED_ASSERTION|SETUP|IDENTITY_HANDOFF|SHADE_READY|SELECT_LEASE|DISPATCH|RETIRE|OS_REASON|RECEIPT|RECOVERY|CLEANUP) fail "$phase" ;;
   *) fail NAMED_PROTOCOL ;;
 esac

@@ -30,8 +30,19 @@ internal object PausedSystemUiDismissal {
     private data class NodeAt(val node: AccessibilityNodeInfo, val depth: Int)
     private data class Shade(val root: AccessibilityNodeInfo, val play: AccessibilityNodeInfo, val row: AccessibilityNodeInfo)
 
+    enum class HostedStep { SELECT_LEASE, DISPATCH, RETIRE, OS_REASON }
+
     fun dismiss(inst: Instrumentation, device: UiDevice, expectedDelete: PendingIntent, goneMs: Long,
-        noAcceptedReceipt: () -> Boolean = { true }) {
+        noAcceptedReceipt: () -> Boolean = { true }) =
+        dismissExact(inst, device, expectedDelete, goneMs, null, noAcceptedReceipt)
+
+    fun dismissHosted(inst: Instrumentation, device: UiDevice, expectedDelete: PendingIntent, goneMs: Long,
+        step: (HostedStep) -> Unit, noAcceptedReceipt: () -> Boolean) =
+        dismissExact(inst, device, expectedDelete, goneMs, step, noAcceptedReceipt)
+
+    private fun dismissExact(inst: Instrumentation, device: UiDevice, expectedDelete: PendingIntent, goneMs: Long,
+        hostedStep: ((HostedStep) -> Unit)?, noAcceptedReceipt: () -> Boolean) {
+        hostedStep?.invoke(HostedStep.SELECT_LEASE)
         val ctx = inst.targetContext
         val pkg = ctx.packageName
         check(Build.VERSION.SDK_INT == 34 && Build.HARDWARE == "ranchu" && "x86_64" in Build.SUPPORTED_ABIS &&
@@ -71,17 +82,41 @@ internal object PausedSystemUiDismissal {
             checkShade(second, wanted)
             check(noAcceptedReceipt()) { "paused receipt changed before native dismissal" }
             check(SystemClock.uptimeMillis() < endAdmission) { "paused shade selection budget expired" }
+            hostedStep?.invoke(HostedStep.DISPATCH)
             val startWall = System.currentTimeMillis()
             val startMono = SystemClock.elapsedRealtime()
             assertTrue("stock SystemUI did not handle the exact Paused row dismissal",
                 second.row.performAction(AccessibilityNodeInfo.ACTION_DISMISS))
-            assertTrue("the old paused controls are still in the actual shade", device.wait(
-                Until.gone(ShadeFixture.rowSelector("Play", pkg)), goneMs))
-            check(nm.activeNotifications.none { post ->
+            val oldRow = ShadeFixture.rowSelector("Play", pkg)
+            fun retired() = nm.activeNotifications.none { post ->
                 post.key == lease.key && post.notification.contentView != null &&
                     post.notification.deleteIntent == expectedDelete &&
                     post.notification.extras.getLong(SERIAL, 0L) == lease.serial
-            }) { "old paused controls lease still active after native dismissal" }
+            }
+            hostedStep?.invoke(HostedStep.RETIRE)
+            if (hostedStep == null) {
+                assertTrue("the old paused controls are still in the actual shade", device.wait(Until.gone(oldRow), goneMs))
+                check(retired()) { "old paused controls lease still active after native dismissal" }
+            } else {
+                // UI disappearance can lead the app-visible NotificationManager retirement.
+                // Neither may extend the other's one common budget or replace the OS event.
+                val deadline = startMono + goneMs
+                var absentAndRetired = false
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    if (retired()) {
+                        val remaining = deadline - SystemClock.elapsedRealtime()
+                        if (remaining <= 0) break
+                        if (device.wait(Until.gone(oldRow), minOf(remaining, 125L)) && retired() &&
+                            SystemClock.elapsedRealtime() <= deadline) {
+                            absentAndRetired = true
+                            break
+                        }
+                    }
+                    SystemClock.sleep(minOf(35L, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)))
+                }
+                check(absentAndRetired) { "selected Paused controls and its exact app lease did not retire within one budget" }
+            }
+            hostedStep?.invoke(HostedStep.OS_REASON)
             val stopWall = System.currentTimeMillis()
             val wallDelta = stopWall - startWall
             val monoDelta = SystemClock.elapsedRealtime() - startMono
