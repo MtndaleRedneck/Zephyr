@@ -12,6 +12,11 @@ bash "$scratch/runner.sh" > "$scratch/output" 2>&1
 original=$?
 python3 scripts/diagnose-ordinary-tail.py project "$scratch/output" > "$scratch/fixed" 2>> "$scratch/output"
 diag=$?
+case "$original" in
+    0) printf '%s\n' 'ZE_ORDINARY_CONDITION script=PASS' ;;
+    1) printf '%s\n' 'ZE_ORDINARY_CONDITION script=FAIL' ;;
+    *) printf '%s\n' 'ZE_ORDINARY_CONDITION script=PROCESS_ERROR' ;;
+esac
 if [ "$diag" -eq 0 ] || [ "$diag" -eq 3 ]; then cat -- "$scratch/fixed"; fi
 if [ "$original" -eq 0 ] && [ "$diag" -eq 0 ]; then
     printf '%s\n' 'ZE_ORDINARY_TAIL overall=PASS'

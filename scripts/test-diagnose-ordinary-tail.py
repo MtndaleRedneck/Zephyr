@@ -27,7 +27,11 @@ with open(os.environ['CALLS'], 'a') as out:
 manifest = json.loads(Path(os.environ['MANIFEST']).read_text())
 if name not in manifest:
     assert '-r' not in args
-    print('OK (1 test)')
+    if name == os.environ.get('FAKE_PREDECESSOR'):
+        print('FAILURES!!!')
+        print('Tests run: 1,  Failures: 1')
+    else:
+        print('OK (1 test)')
     sys.exit(0)
 assert '-r' in args
 for method in manifest[name]:
@@ -65,17 +69,23 @@ with tempfile.TemporaryDirectory(prefix='zephyr-verify-slice-') as d:
     env = dict(os.environ, PATH=str(base) + ':' + os.environ['PATH'], RUNNER_TEMP=str(base),
                CALLS=str(calls), MANIFEST=str(manifest))
     movie_method = projector.METHODS[projector.MOVIES][0]
-    for fail in ('', movie_method):
+    predecessor = projector.ORDER[4]
+    for fail, precursor in (('', ''), (movie_method, ''), ('', predecessor)):
         calls.write_text('')
-        result = subprocess.run(['bash', 'scripts/diagnose-ordinary-tail.sh'], env=dict(env, FAKE_FAILURE=fail),
+        result = subprocess.run(['bash', 'scripts/diagnose-ordinary-tail.sh'], env=dict(env, FAKE_FAILURE=fail, FAKE_PREDECESSOR=precursor),
                                 cwd=base, capture_output=True, text=True, timeout=20)
         assert tuple(calls.read_text().splitlines()) == projector.ORDER
-        assert result.returncode == (1 if fail else 0), (result.returncode, result.stdout)
+        assert result.returncode == (1 if fail or precursor else 0), (result.returncode, result.stdout)
         movie = f'result=FAIL;method={movie_method};category=NEWER_RESULT' if fail else 'result=PASS;method=ALL;category=NONE'
-        assert result.stdout.splitlines() == [
+        red = bool(fail or precursor)
+        states = ['ZE_ORDINARY_CONDITION script=' + ('FAIL' if red else 'PASS')]
+        for klass in projector.ORDER:
+            condition = 'TEST_FAILURE_AGGREGATE' if klass == precursor or (fail and klass == projector.MOVIES) else 'PASS'
+            states.append('ZE_ORDINARY_CONDITION class=' + klass.split('.')[-1] + ';ordinary=' + condition)
+        assert result.stdout.splitlines() == states + [
             'ZE_ORDINARY_TAIL class=MoviesStaleLoadTest;' + movie,
             'ZE_ORDINARY_TAIL class=NotificationTapMatrixTest;result=PASS;method=ALL;category=NONE',
-            'ZE_ORDINARY_TAIL overall=' + ('FAIL' if fail else 'PASS'),
+            'ZE_ORDINARY_TAIL overall=' + ('FAIL' if red else 'PASS'),
         ]
         assert result.stderr == ''
         assert not (base / 'instrument-results').exists()

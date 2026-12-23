@@ -88,6 +88,8 @@ FIELD = re.compile(rb"INSTRUMENTATION_STATUS: (class|test|stack)=(.*)")
 CODE = re.compile(rb"INSTRUMENTATION_STATUS_CODE: (-?[0-9]{1,2})")
 FINAL = re.compile(rb"INSTRUMENTATION_CODE: (-?[0-9]{1,2})")
 BOUND = 3 * 1024 * 1024
+ORDINARY_TEST_FAILURE = re.compile(rb"Tests run: [0-9]{1,3},\s*Failures: [1-9][0-9]{0,2}")
+
 
 
 def prepare(destination):
@@ -173,14 +175,43 @@ def project(path):
         return 3
     active = None
     transport = set()
+    suite_failed = set()
+    seen = {klass: 0 for klass in ORDER}
+    headers = {b"=== " + klass.encode() + b" ===": klass for klass in ORDER}
     for line in wrapper.read_bytes().splitlines():
-        for klass in ORDER:
-            if line == b"=== " + klass.encode() + b" ===":
-                active = klass
-                break
+        if line in headers:
+            active = headers[line]
+            seen[active] += 1
+            continue
+        if active is None:
+            continue
         if line == b"ORDINARY CLASS DRIVER: transport failure":
             transport.add(active)
+        if line == b"SUITE FAIL: " + active.encode():
+            suite_failed.add(active)
     passed = True
+    for klass in ORDER:
+        stem = klass.split(".")[-1]
+        record = Path("instrument-results") / (klass + ".txt")
+        if seen[klass] != 1:
+            state = "CLASS_NOT_RUN" if seen[klass] == 0 else "DUPLICATE_CLASS"
+        elif klass in transport:
+            state = "TRANSPORT_AND_AGGREGATE" if klass in suite_failed else "TRANSPORT"
+        elif not record.exists() or record.stat().st_size > BOUND:
+            state = "CAPTURE_UNAVAILABLE"
+        elif klass in suite_failed:
+            rows = record.read_bytes().splitlines()
+            if any(ORDINARY_TEST_FAILURE.fullmatch(row.strip()) or row.strip() == b"FAILURES!!!" for row in rows):
+                state = "TEST_FAILURE_AGGREGATE"
+            elif any(row.startswith((b"INSTRUMENTATION_FAILED", b"INSTRUMENTATION_RESULT: shortMsg=")) for row in rows):
+                state = "RUNNER_FAILURE_AGGREGATE"
+            else:
+                state = "MISSING_OK_AGGREGATE"
+        else:
+            rows = record.read_bytes().splitlines()
+            state = "PASS" if any(row.startswith(b"OK (") for row in rows) else "INCONSISTENT_AGGREGATE"
+        print(f"ZE_ORDINARY_CONDITION class={stem};ordinary={state}")
+        passed &= state == "PASS"
     for klass in METHODS:
         stem = klass.split(".")[-1]
         record = Path("instrument-results") / (klass + ".txt")
