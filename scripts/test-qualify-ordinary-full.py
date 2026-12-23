@@ -11,6 +11,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 full = runpy.run_path(str(ROOT / 'scripts/qualify-ordinary-full.py'))
 expected = full['ORDER']
+sample = (b'ZE_ORDINARY_PHONE_HANDOFF phase=AFTER_LATE;origin=PHONE;folder=EMPTY;selector=UNIQUE;'
+          b'prompt=PRESENT;newerRows=ABSENT')
+assert list(full['fixed_handoff'](b'I ZephyrMoviesProbe: ' + sample))[-1] == sample.decode()
+assert list(full['fixed_handoff'](sample + b' extra raw output'))[-1].endswith('NOT_CAPTURED')
+assert list(full['fixed_handoff'](sample + b'\n' + sample))[-1].endswith('AMBIGUOUS')
 truth = (b'ZE_ORDINARY_WITHDRAWAL observed=TIMEOUT;rows=READABLE;solo=ABSENT;stream=PRESENT;other=ABSENT;'
          b'controlsAlive=NO;streamServing=YES;streamOwned=YES')
 assert full['fixed_withdrawal'](b'I ZephyrWaitProbe: ' + truth) == truth.decode()
@@ -87,6 +92,7 @@ with tempfile.TemporaryDirectory(prefix='zephyr-check-full-') as d:
         assert 'stopRecovery=PASS;boundedDetach=PASS;exactReceipt=PASS' in proc.stdout
         assert len([line for line in lines if line.startswith('ZE_ORDINARY_FULL target=') and 'result=PASS;method=ALL;' in line]) == 2
         assert 'ZE_ORDINARY_WITHDRAWAL observed=NOT_CAPTURED' in lines
+        assert len([line for line in lines if line.startswith('ZE_ORDINARY_PHONE_HANDOFF phase=') and line.endswith('NOT_CAPTURED')]) == 3
         assert lines[-1] == ('ZE_ORDINARY_FULL overall=FAIL' if fault else 'ZE_ORDINARY_FULL overall=PASS')
         assert not (base / 'instrument-results').exists()
         assert not list(base.glob('zephyr-full.*'))

@@ -18,6 +18,27 @@ WITHDRAWAL = re.compile(
     rb"controlsAlive=(?:YES|NO|UNKNOWN);streamServing=(?:YES|NO|UNKNOWN);streamOwned=(?:YES|NO|UNKNOWN))$"
 )
 
+HANDOFF = re.compile(
+    rb"(?:^|[ :])(ZE_ORDINARY_PHONE_HANDOFF phase=(BEFORE_LATE_REPLY|AFTER_EARLY|AFTER_LATE);"
+    rb"origin=(?:PC|PHONE|UNKNOWN);folder=(?:EMPTY|CONFIGURED|UNKNOWN);"
+    rb"selector=(?:UNIQUE|MISSING|AMBIGUOUS|UNREADABLE);prompt=(?:PRESENT|ABSENT|UNKNOWN);"
+    rb"newerRows=(?:PRESENT|ABSENT|UNKNOWN))$"
+)
+
+
+def fixed_handoff(raw):
+    candidates = {}
+    if raw is not None:
+        for row in raw.splitlines():
+            if m := HANDOFF.search(row.strip()):
+                candidates.setdefault(m[2], []).append(m[1])
+    for phase in (b'BEFORE_LATE_REPLY', b'AFTER_EARLY', b'AFTER_LATE'):
+        lines = candidates.get(phase, [])
+        if len(lines) == 1:
+            yield lines[0].decode('ascii')
+        else:
+            yield 'ZE_ORDINARY_PHONE_HANDOFF phase=' + phase.decode('ascii') + ';observation=' + ('AMBIGUOUS' if lines else 'NOT_CAPTURED')
+
 
 def fixed_withdrawal(raw):
     rows = [] if raw is None else [r[1] for line in raw.splitlines() if (r := WITHDRAWAL.search(line.strip()))]
@@ -45,7 +66,7 @@ def prepare(destination):
     if original.count(logger) != 1:
         raise SystemExit(2)
     Path(destination).write_text(original.replace(anchor, replacement, 1)
-                                .replace(logger, logger + ' ZephyrWaitProbe:I', 1))
+                                .replace(logger, logger + ' ZephyrWaitProbe:I ZephyrMoviesProbe:I', 1))
 
 
 def captures(klass):
@@ -117,6 +138,8 @@ def project(path):
         passed &= result == 'PASS'
         print(f'ZE_ORDINARY_FULL target={klass};result={result};method={method};category={category}')
     print(fixed_withdrawal(captures(TARGET['MATRIX'])))
+    for line in fixed_handoff(captures(TARGET['MOVIES'])):
+        print(line)
     return 0 if passed else 3
 
 

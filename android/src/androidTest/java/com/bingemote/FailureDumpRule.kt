@@ -25,11 +25,13 @@ import java.io.File
  */
 class FailureDumpRule : TestWatcher() {
     private var testStartedAt = 0L
+    private var handoffProbe: StaleMoviesHandoffProbe? = null
     private fun capturesEnabled() = InstrumentationRegistry.getArguments().getString("allowCaptures") != "false"
 
     override fun starting(description: Description) {
         try {
             startingInner(description)
+            handoffProbe = runCatching { StaleMoviesHandoffProbe.forMethod(description) }.getOrNull()
         } catch (t: Throwable) {
             // TestWatcher collects an exception thrown here and still runs the test body, so capture the
             // ground truth now (suffix -start) instead of relying on failed() being reached.
@@ -80,6 +82,11 @@ class FailureDumpRule : TestWatcher() {
             // AFTER capture once the dialog cleared, so recovery is evidenced too.
             runCatching { device.takeScreenshot(File(dir, "bm-andialog-$tag-after.png")) }
         }
+    }
+
+    override fun finished(description: Description) {
+        runCatching { handoffProbe?.stop() }
+        handoffProbe = null
     }
 
     override fun failed(e: Throwable?, description: Description) {
