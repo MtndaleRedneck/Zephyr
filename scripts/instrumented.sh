@@ -114,8 +114,15 @@ for cls in $CLASSES; do
   adb shell am force-stop com.android.documentsui 2>/dev/null || true
   adb shell input keyevent KEYCODE_HOME
   adb logcat -c
-  RAWFLAG=""; case "$cls" in *PhonePicker*|*PhoneMovies*) RAWFLAG="-r";; esac  # raw status stream (status codes by test name) for the SAF classes only
+  # SAF and the named Paused app-contract checks need the runner's individual result codes.
+  # Public workflows wrap this script and do not emit or upload the raw runner stream.
+  RAWFLAG=""; case "$cls" in *PhonePicker*|*PhoneMovies*|com.zephyr.remote.StreamControlsCardTest) RAWFLAG="-r";; esac
   adb shell am instrument -w $RAWFLAG -e class "$cls" -e wire_port "$WIRE_PORT" -e pair_code "$PAIR_CODE" -e listener com.bingemote.StubVlcTransportListener "$TESTPKG/$RUNNER" 2>&1 | tee "instrument-results/$(basename $cls).txt"
+  invocation=("${PIPESTATUS[@]}")
+  if [ "${invocation[0]}" -ne 0 ] || [ "${invocation[1]}" -ne 0 ]; then
+    echo 'ORDINARY CLASS DRIVER: transport failure'
+    FAIL=1
+  fi
   adb logcat -d -s SAFTest:I SAFTest:W HeaderGeom:I FgBindBackground:I AndroidRuntime:E >> "instrument-results/$(basename $cls).txt" 2>/dev/null || true
   sleep 2
   for f in $(adb shell ls /sdcard/zephyr-picker-*.png /sdcard/zephyr-picker-*.xml /sdcard/zephyr-autopair-*.png /sdcard/parity-saf-grant-*.png /sdcard/parity-storage-picker-*.png /sdcard/hg-*.png 2>/dev/null); do
