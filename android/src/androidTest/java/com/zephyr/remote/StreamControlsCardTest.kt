@@ -179,7 +179,7 @@ class StreamControlsCardTest {
         }
     }
 
-    @Test fun aSwipedSharedCardRestoresOnlyTheStreamStopWhenPaused() {
+    @Test fun aSystemDismissedSharedCardRestoresOnlyTheStreamStopWhenPaused() {
         org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 34)
         val stub = HapticTickTest.StatusStub().apply { state = "paused"; start() }
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -207,13 +207,11 @@ class StreamControlsCardTest {
             poll()
             waitFor("initial Paused controls on shared ID", 5000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
             device.openNotification()
-            poll() // keep the intentionally Paused starting row fresh through the real strike
+            poll() // keep the intentionally Paused starting row fresh through OS dismissal
             val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
             val priorDelete = card(StreamService.NOTIF_ID)!!.deleteIntent
             val replayPrior = com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, priorDelete)
-            ShadeFixture.swipeAcrossBody(device, "Play", ctx.packageName)
-            assertTrue("old Paused controls disappear from the real shade", device.wait(
-                androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
+            PausedSystemUiDismissal.dismiss(inst, device, priorDelete, 2500)
             waitFor("original controls are absent", 5000, { barDiag() }) { !controlsCardOn(StreamService.NOTIF_ID) }
             org.junit.Assert.assertEquals("no clear credited before explicit replay or recovery", beforeClear,
                 com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx))
@@ -240,7 +238,7 @@ class StreamControlsCardTest {
             replayPrior.send()
             assertTrue("old delete was delivered to the receiver", received.await(5, java.util.concurrent.TimeUnit.SECONDS))
             org.junit.Assert.assertEquals("old delete remains evidence about only the older card", true, disposition.get())
-            assertTrue("the actual older swipe remains recorded until newer interaction", com.bingemote.PlaybackCardDismissal.isDismissed(ctx))
+            assertTrue("the older SystemUI dismissal remains recorded until newer interaction", com.bingemote.PlaybackCardDismissal.isDismissed(ctx))
             MediaControlsService.deleteDispositionForTest = null
             poll()
             assertTrue("early fresh Playing cannot replace Stop during the bounded phase", StreamService.controlsReplacementBlocked())
@@ -262,7 +260,7 @@ class StreamControlsCardTest {
                 stub.commands.any { it.contains("command=seek") }
             }
             assertTrue("real action's follow-up poll completes", actionPoll.await(5, java.util.concurrent.TimeUnit.SECONDS))
-            assertFalse("newer real action supersedes the older swipe", com.bingemote.PlaybackCardDismissal.isDismissed(ctx))
+            assertFalse("newer real action supersedes the older SystemUI dismissal", com.bingemote.PlaybackCardDismissal.isDismissed(ctx))
             MediaControlsService.pollCommitted = null
             waitFor("bounded Stop-first phase ends before controls restore", 5000, { barDiag() }) {
                 !StreamService.controlsReplacementBlocked()
@@ -558,16 +556,15 @@ class StreamControlsCardTest {
             poll()
             waitFor("Paused controls on shared ID", 5000, { barDiag() }) { controlsCardOn(StreamService.NOTIF_ID) }
             device.openNotification()
-            poll() // do not confuse fixture aging during shade setup with its physical clear
+            poll() // refresh the real Paused lease before native dismissal
             val beforeClear = com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx)
-            com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, card(StreamService.NOTIF_ID)!!.deleteIntent)
+            val priorDelete = card(StreamService.NOTIF_ID)!!.deleteIntent
+            com.bingemote.PlaybackCardDismissal.holdNaturalForTest(ctx, priorDelete)
             // Disappearance (including expiry during the UI wait) can spend
             // attempt 1 before any test-triggered follow-up poll starts.
             StreamService.testEvents.removeAll { it == "stop-first-attempt" }
             StreamService.testDropStopAssertions = 12
-            ShadeFixture.swipeAcrossBody(device, "Play", ctx.packageName)
-            assertTrue("the swiped control is no longer visible in the shade", device.wait(
-                androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 5000))
+            PausedSystemUiDismissal.dismiss(inst, device, priorDelete, 5000)
             waitFor("row absent", 5000, { barDiag() }) { !controlsCardOn(StreamService.NOTIF_ID) }
             org.junit.Assert.assertEquals("no clear credited before explicit replay or recovery", beforeClear,
                 com.bingemote.PlaybackCardDismissal.dismissedThrough(ctx))
@@ -1093,12 +1090,9 @@ class StreamControlsCardTest {
                 ids() == listOf(StreamService.NOTIF_ID) && controlsCardOn(StreamService.NOTIF_ID) &&
                     card(StreamService.NOTIF_ID)?.flags?.and(android.app.Notification.FLAG_ONGOING_EVENT) == 0
             }
-            val selected = ShadeFixture.row(device, "Play", packageName = ctx.packageName)
             val lease = checkNotNull(sharedSwipeFrame())
             assertFalse(lease.ongoing)
-            ShadeFixture.swipeAcrossBody(device, selected)
-            assertTrue("leased controls disappear from the actual shade", device.wait(
-                androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
+            PausedSystemUiDismissal.dismiss(inst, device, lease.delete, 2500) { delivered.isEmpty() }
             org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
                 SharedClear(lease.serial, lease.generation), delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
             waitFor("last allowed assertion has run but phase is settling", 8000, { barDiag() }) {
