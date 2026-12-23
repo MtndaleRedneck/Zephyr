@@ -104,6 +104,20 @@ class StreamControlsCardTest {
         return SharedSwipeFrame(serial, generation, delete, n.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
     }
 
+    private data class ExactLeaseEligibility(val clearable: Boolean, val foreground: Boolean,
+        val noClear: Boolean, val nativeKey: String)
+
+    private fun exactLeaseEligibility(lease: SharedSwipeFrame): ExactLeaseEligibility? {
+        if (StreamService.currentNotificationGeneration() != lease.generation) return null
+        val row = nm().activeNotifications.singleOrNull { it.id == StreamService.NOTIF_ID && it.tag == null } ?: return null
+        val notification = row.notification
+        if (notification.extras.getLong("com.bingemote.playback_shade.RENDER_SERIAL", 0L) != lease.serial ||
+            notification.deleteIntent != lease.delete || StreamService.currentNotificationGeneration() != lease.generation) return null
+        return ExactLeaseEligibility(row.isClearable,
+            notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0,
+            notification.flags and android.app.Notification.FLAG_NO_CLEAR != 0, row.key)
+    }
+
     // The receiver invokes the probe on Main after accepting the URI and updating
     // the strictly increasing persisted serial. Record the receipt in that turn;
     // checking only Boolean later could credit a different render's clear.
@@ -1085,7 +1099,14 @@ class StreamControlsCardTest {
             waitFor("controls ready", 5000, { barDiag() }) { MediaControlsService.requestObservedPoll != null }
             poll()
             val delivered = java.util.concurrent.LinkedBlockingQueue<SharedClear>()
-            MediaControlsService.deleteDispositionForTest = { if (it) delivered.add(acceptedSharedClear()) }
+            val timedReceipts = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, SharedClear>>()
+            MediaControlsService.deleteDispositionForTest = { accepted ->
+                if (accepted) {
+                    val receipt = acceptedSharedClear()
+                    timedReceipts.add(android.os.SystemClock.elapsedRealtimeNanos() to receipt)
+                    delivered.add(receipt)
+                }
+            }
             StreamService.testEvents.removeAll { it == "stop-first-attempt" || it == "owner-exit-queued" }
             device.openNotification()
             poll() // refresh the Paused row before its real, unheld SystemUI clear
@@ -1096,11 +1117,36 @@ class StreamControlsCardTest {
             val selected = ShadeFixture.row(device, "Play", packageName = ctx.packageName)
             val lease = checkNotNull(sharedSwipeFrame())
             assertFalse(lease.ongoing)
-            ShadeFixture.swipeAcrossBody(device, selected)
-            assertTrue("leased controls disappear from the actual shade", device.wait(
-                androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500))
+            val witnessFixture = OrdinarySwipeWitness.isSyntheticFixture(ctx.packageName)
+            val before = if (witnessFixture) runCatching { exactLeaseEligibility(lease) }.getOrNull() else null
+            val expectedClear = SharedClear(lease.serial, lease.generation)
+            var swipeStarted: OrdinarySwipeWitness.Stamp? = null
+            ShadeFixture.swipeAcrossBody(device, selected) {
+                if (witnessFixture) swipeStarted = OrdinarySwipeWitness.mark()
+            }
+            val disappeared = device.wait(
+                androidx.test.uiautomator.Until.gone(ShadeFixture.rowSelector("Play", ctx.packageName)), 2500)
+            val start = swipeStarted
+            val message = if (disappeared || start == null) "leased controls disappear from the actual shade" else {
+                // Observe before Home/teardown, without consuming the original queue. A keyed
+                // cancellation is not proof of which render or writer received the swipe.
+                val failed = OrdinarySwipeWitness.mark()
+                val exactAccepted = timedReceipts.any { (time, receipt) ->
+                    time > start.elapsedNanos && time < failed.elapsedNanos && receipt == expectedClear
+                }
+                val frameAtFailure = runCatching { exactLeaseEligibility(lease) }.getOrNull()
+                val sameFrame = before?.let { start -> frameAtFailure?.let { it.nativeKey == start.nativeKey } }
+                val dismissAction = if (sameFrame == true) OrdinarySwipeWitness.dismissAction(inst, ctx.packageName) else null
+                val reason2 = before?.let { OrdinarySwipeWitness.userCancelSeen(device, it.nativeKey, start, failed) }
+                    ?: OrdinarySwipeWitness.Reason2.UNKNOWN
+                "leased controls disappear from the actual shade | ZE_ZSWIPE1 reason2=$reason2;" +
+                    "exactReceiptObservedByFailure=${exactAccepted ?: "unknown"};sameFrame=${sameFrame ?: "unknown"};" +
+                    "dismissActionAtFailure=${dismissAction ?: "unknown"};preClearable=${before?.clearable ?: "unknown"};" +
+                    "preForeground=${before?.foreground ?: "unknown"};preNoClear=${before?.noClear ?: "unknown"}"
+            }
+            assertTrue(message, disappeared)
             org.junit.Assert.assertEquals("SystemUI delivered the exact selected lease's authentic clear",
-                SharedClear(lease.serial, lease.generation), delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
+                expectedClear, delivered.poll(3, java.util.concurrent.TimeUnit.SECONDS))
             waitFor("last allowed assertion has run but phase is settling", 8000, { barDiag() }) {
                 StreamService.controlsReplacementBlocked() && StreamService.testEvents.count { it == "stop-first-attempt" } == 3
             }
