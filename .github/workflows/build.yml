@@ -385,12 +385,19 @@ jobs:
 
   paused-control-isolated:
     # Diagnostic only. Runs on dispatch of the one reviewed staging ref, never signed, no secrets, read-only token.
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.paused_control_isolated && !inputs.signed_upgrade && github.ref == 'refs/heads/rc/zephyr-paused-control-20261223' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.paused_control_isolated }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: Preflight (case-sensitive ref, no signed mode), fails explicitly before any checkout
+        env:
+          REF: ${{ github.ref }}
+          SIGNED: ${{ inputs.signed_upgrade }}
+        run: |
+          test "$REF" = "refs/heads/rc/zephyr-paused-control-20261223" || { echo "isolated diagnostic refused: not the reviewed ref"; exit 1; }
+          test "$SIGNED" != "true" || { echo "isolated diagnostic refused: signed_upgrade must be false"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false

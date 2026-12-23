@@ -14,17 +14,27 @@ fail() { echo "VERDICT=INCOMPLETE:$1" > "$OUT/categories.txt"; echo "isolated ru
 adb install -r android/build/outputs/apk/debug/app-debug.apk || fail INSTALL_APP
 adb install -r android/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || fail INSTALL_TEST
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || fail GRANT
-adb shell settings put global hide_error_dialogs 1
-adb shell wm size 1080x2310
-adb shell wm density 480
-adb shell input keyevent KEYCODE_HOME
+adb shell settings put global hide_error_dialogs 1 || fail SETTINGS
+adb shell wm size 1080x2310 || fail WM_SIZE
+adb shell wm density 480 || fail WM_DENSITY
+adb shell wm size | tr -d '\r' | grep -qx 'Override size: 1080x2310' || fail WM_SIZE_READBACK
+adb shell wm density | tr -d '\r' | grep -qx 'Override density: 480' || fail WM_DENSITY_READBACK
+adb shell input keyevent KEYCODE_HOME || fail HOME
 adb logcat -b all -c || fail LOGCAT_CLEAR
 T0=$(adb shell date +%s.%N | tr -d '\r') || fail CLOCK
-timeout 300 adb shell am instrument -w -e class "$SEL" -e paused_accessibility_control isolated_api34 -e listener com.bingemote.StubVlcTransportListener "$TESTPKG/$RUNNER" > "$RAW/instrument.out" 2> "$RAW/instrument.err"
+[ -n "$T0" ] || fail CLOCK
+# Device-side exit status is recorded in-band; the host pipe status alone is not trusted.
+timeout 300 adb shell -n -T "am instrument -w -e class $SEL -e paused_accessibility_control isolated_api34 -e listener com.bingemote.StubVlcTransportListener $TESTPKG/$RUNNER; echo INSTRUMENT_EXIT=\$?" > "$RAW/instrument.out" 2> "$RAW/instrument.err"
 IST=$?
 T1=$(adb shell date +%s.%N | tr -d '\r') || fail CLOCK
-timeout 20 adb logcat -b main -d -v epoch -v threadtime -s PausedShadeControl:I > "$RAW/main.txt" 2> "$RAW/main.err"; MST=$?
-timeout 20 adb logcat -b events -d -v epoch > "$RAW/events.txt" 2> "$RAW/events.err"; EST=$?
+# Android 14 on-device formatter, pinned. Same remote receipt discipline as the Binge native window helper.
+dump() { # buffer tags...
+  b=$1; shift
+  timeout 20 adb shell -n -T "export ANDROID_LOG_TAGS= ANDROID_PRINTF_LOG=threadtime; if logcat -b $b -d -v threadtime -v epoch -v usec $* '*:S'; then printf '%s\n' 'PausedControl remote=$b:OK'; else exit \$?; fi" > "$RAW/$b.txt" 2> "$RAW/$b.err"
+  echo $?
+}
+MST=$(dump main PausedShadeControl:I)
+EST=$(dump events notification_canceled:I)
 python3 scripts/paused-control-validate.py --raw "$RAW" --out "$OUT/categories.txt" --pkg "$PKG" \
   --t0 "$T0" --t1 "$T1" --instrument-status "$IST" --main-status "$MST" --events-status "$EST"
 VST=$?
