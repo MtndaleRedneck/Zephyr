@@ -11,6 +11,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 full = runpy.run_path(str(ROOT / 'scripts/qualify-ordinary-full.py'))
 expected = full['ORDER']
+truth = (b'ZE_ORDINARY_WITHDRAWAL observed=TIMEOUT;rows=READABLE;solo=ABSENT;stream=PRESENT;other=ABSENT;'
+         b'controlsAlive=NO;streamServing=YES;streamOwned=YES')
+assert full['fixed_withdrawal'](b'I ZephyrWaitProbe: ' + truth) == truth.decode()
+assert full['fixed_withdrawal'](b'I ZephyrWaitProbe: ' + truth + b' raw-detail').endswith('NOT_CAPTURED')
+assert full['fixed_withdrawal'](truth + b'\n' + truth).endswith('AMBIGUOUS')
 named = {k: list(names) for k, names in full['TARGET']['METHODS'].items()}
 paused = full['ALL']['CLASS'].decode()
 named[paused] = [n.decode() for n in full['ALL']['NAMES']]
@@ -81,6 +86,7 @@ with tempfile.TemporaryDirectory(prefix='zephyr-check-full-') as d:
         assert len([line for line in lines if line.startswith('ZE_ORDINARY_FULL saf=') and line.endswith('result=PASS')]) == len(full['REQUIRED_SAF'])
         assert 'stopRecovery=PASS;boundedDetach=PASS;exactReceipt=PASS' in proc.stdout
         assert len([line for line in lines if line.startswith('ZE_ORDINARY_FULL target=') and 'result=PASS;method=ALL;' in line]) == 2
+        assert 'ZE_ORDINARY_WITHDRAWAL observed=NOT_CAPTURED' in lines
         assert lines[-1] == ('ZE_ORDINARY_FULL overall=FAIL' if fault else 'ZE_ORDINARY_FULL overall=PASS')
         assert not (base / 'instrument-results').exists()
         assert not list(base.glob('zephyr-full.*'))

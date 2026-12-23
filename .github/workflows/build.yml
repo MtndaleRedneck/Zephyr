@@ -1,12 +1,12 @@
 name: Build
-run-name: Ordinary Android exact full qualification
+run-name: Ordinary Android full withdrawal probe
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   instrumented:
-    if: github.ref == 'refs/heads/rc/zephyr-ordinary-full-qualification-20261223'
+    if: github.ref == 'refs/heads/rc/zephyr-ordinary-full-withdrawal-20261223'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

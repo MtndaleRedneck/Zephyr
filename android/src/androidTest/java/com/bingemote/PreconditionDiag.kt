@@ -1,5 +1,7 @@
 package com.bingemote
 
+import android.app.NotificationManager
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import java.io.File
@@ -16,7 +18,47 @@ import java.util.Locale
  * section is no-information, never claimed as evidence either way.
  */
 object PreconditionDiag {
+    // Diagnostic branch only. Snapshot the existing timeout before raw/local capture
+    // or finally blocks. Emit only complete fixed categories, never parcel contents.
+    private fun observeColdNotificationBoundary(tag: String, what: String) {
+        if (tag != "tapmatrix-await" || what != "no playback notification") return
+        if (Thread.currentThread().stackTrace.none {
+                it.className == "com.bingemote.NotificationTapMatrixTest" &&
+                    it.methodName == "startupAndStoppedPollDoNotPostUntilPlaybackIsVerified"
+            }) return
+        val mask = runCatching {
+            val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+            var flags = 0
+            for (row in ctx.getSystemService(NotificationManager::class.java).activeNotifications) {
+                if (row.packageName != ctx.packageName) continue
+                flags = flags or when (row.id) {
+                    101 -> 1
+                    MediaControlsStream.notificationId -> 2
+                    else -> 4
+                }
+            }
+            flags
+        }.getOrNull()
+        fun row(flag: Int) = when {
+            mask == null -> "UNKNOWN"
+            mask and flag != 0 -> "PRESENT"
+            else -> "ABSENT"
+        }
+        val controls = runCatching { MediaControlsService.testServiceAlive }.getOrNull()
+        val serving = runCatching { MediaControlsStream.active }.getOrNull()
+        val generationOwned = runCatching { MediaControlsStream.generation() != null }.getOrNull()
+        fun flag(value: Boolean?) = when (value) {
+            true -> "YES"
+            false -> "NO"
+            null -> "UNKNOWN"
+        }
+        Log.i("ZephyrWaitProbe", "ZE_ORDINARY_WITHDRAWAL observed=TIMEOUT;" +
+            "rows=${if (mask != null) "READABLE" else "UNREADABLE"};" +
+            "solo=${row(1)};stream=${row(2)};other=${row(4)};" +
+            "controlsAlive=${flag(controls)};streamServing=${flag(serving)};streamOwned=${flag(generationOwned)}")
+    }
     fun capture(tag: String, what: String, waitStartedAt: Long, extras: String = "") {
+        runCatching { observeColdNotificationBoundary(tag, what) }
         if (InstrumentationRegistry.getArguments().getString("allowCaptures") == "false") return
         runCatching {
             val inst = InstrumentationRegistry.getInstrumentation()

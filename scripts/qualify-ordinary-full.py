@@ -12,6 +12,19 @@ ORDER = tuple(c.decode('ascii') for c in ALL['CLASSES'])
 REQUIRED_SAF = tuple(k.decode('ascii') for k in sorted(ALL['REQUIRED_SAF']))
 AGGREGATE_OK = re.compile(rb"OK \(([1-9][0-9]{0,2}) tests?\)")
 FULL_BOUND = 40 * 1024 * 1024
+WITHDRAWAL = re.compile(
+    rb"(?:^|[ :])(ZE_ORDINARY_WITHDRAWAL observed=TIMEOUT;rows=(READABLE|UNREADABLE);"
+    rb"solo=(?:PRESENT|ABSENT|UNKNOWN);stream=(?:PRESENT|ABSENT|UNKNOWN);other=(?:PRESENT|ABSENT|UNKNOWN);"
+    rb"controlsAlive=(?:YES|NO|UNKNOWN);streamServing=(?:YES|NO|UNKNOWN);streamOwned=(?:YES|NO|UNKNOWN))$"
+)
+
+
+def fixed_withdrawal(raw):
+    rows = [] if raw is None else [r[1] for line in raw.splitlines() if (r := WITHDRAWAL.search(line.strip()))]
+    if len(rows) == 1:
+        return rows[0].decode('ascii')
+    return 'ZE_ORDINARY_WITHDRAWAL observed=' + ('AMBIGUOUS' if rows else 'NOT_CAPTURED')
+
 
 
 def prepare(destination):
@@ -28,7 +41,11 @@ def prepare(destination):
     if original.count(anchor) != 1 or original.count('ORDINARY CLASS DRIVER: transport failure') != 1:
         raise SystemExit(2)
     replacement = 'com.zephyr.remote.StreamControlsCardTest|' + '|'.join(TARGET['METHODS']) + ') RAWFLAG='
-    Path(destination).write_text(original.replace(anchor, replacement, 1))
+    logger = 'FgBindBackground:I AndroidRuntime:E'
+    if original.count(logger) != 1:
+        raise SystemExit(2)
+    Path(destination).write_text(original.replace(anchor, replacement, 1)
+                                .replace(logger, logger + ' ZephyrWaitProbe:I', 1))
 
 
 def captures(klass):
@@ -99,6 +116,7 @@ def project(path):
         result, method, category = (TARGET['summarize'](klass, raw, klass in transport) if raw is not None else ('FAIL', 'NONE', 'NAMED_START'))
         passed &= result == 'PASS'
         print(f'ZE_ORDINARY_FULL target={klass};result={result};method={method};category={category}')
+    print(fixed_withdrawal(captures(TARGET['MATRIX'])))
     return 0 if passed else 3
 
 
