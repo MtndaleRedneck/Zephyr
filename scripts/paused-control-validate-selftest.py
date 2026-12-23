@@ -17,7 +17,7 @@ def ev(sec_off, usec, key, reason, tail="10,10,0,-1,-1,NULL"):
 
 
 KEY = "0|%s|4101|null|10123" % PKG
-GOOD_INSTRUMENT = "\ncom.zephyr.remote.PausedShadeAccessibilityControlTest:.\n\nTime: 2.345\n\nOK (1 test)\n\nINSTRUMENT_EXIT=0\n"
+GOOD_INSTRUMENT = "\ncom.zephyr.remote.PausedShadeAccessibilityControlTest:.\n\nTime: 2.345\n\nOK (1 test)\n\n\nINSTRUMENT_EXIT=0\n"
 
 
 def good(case_dir):
@@ -128,7 +128,10 @@ run("garbage payload in events", ev_only([ev(2, 200000, KEY, 2), row(2, 250000, 
 run("failure line anywhere", sub("instrument.out", "\nOK (1 test)", "\nOK (1 test)\nProcess crashed"), "APP_NOT_ESTABLISHED", 1)
 run("locale comma time", sub("instrument.out", "Time: 2.345", "Time: 2,345"), "COMPLETE_POSITIVE", 0)
 run("no leading blank", sub("instrument.out", "\ncom.zephyr", "com.zephyr"), "COMPLETE_POSITIVE", 0)
-run("multiple trailing blanks", sub("instrument.out", "OK (1 test)\n\n", "OK (1 test)\n\n\n\n"), "COMPLETE_POSITIVE", 0)
+run("three post-OK blank rows", sub("instrument.out", "OK (1 test)\n\n\n", "OK (1 test)\n\n\n\n"), "APP_NOT_ESTABLISHED", 1)
+run("many post-OK blank rows", sub("instrument.out", "OK (1 test)\n\n\n", "OK (1 test)\n" + "\n" * 10), "APP_NOT_ESTABLISHED", 1)
+run("zero post-OK blank rows", sub("instrument.out", "OK (1 test)\n\n\n", "OK (1 test)\n"), "APP_NOT_ESTABLISHED", 1)
+run("one post-OK blank row", sub("instrument.out", "OK (1 test)\n\n\n", "OK (1 test)\n\n"), "APP_NOT_ESTABLISHED", 1)
 run("all CRLF", lambda d: open(os.path.join(d, "instrument.out"), "w", newline="").write(GOOD_INSTRUMENT.replace("\n", "\r\n")), "COMPLETE_POSITIVE", 0)
 run("mixed LF and CRLF", lambda d: open(os.path.join(d, "instrument.out"), "w", newline="").write(GOOD_INSTRUMENT.replace("Time: 2.345\n", "Time: 2.345\r\n")), "APP_NOT_ESTABLISHED", 1)
 run("double CR", lambda d: open(os.path.join(d, "instrument.out"), "w", newline="").write(GOOD_INSTRUMENT.replace("\n", "\r\r\n")), "APP_NOT_ESTABLISHED", 1)

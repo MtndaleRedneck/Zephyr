@@ -12,7 +12,7 @@ NOTIF_ID = "4101"
 # Android 14 threadtime with epoch and usec: epoch seconds field is exactly 19 columns (%19lld), then 6 decimals.
 ROW = re.compile(r"^(?=[ 0-9]{19}\.) *([1-9][0-9]{8,11}\.[0-9]{6}) +([0-9]+) +([0-9]+) +([VDIWEF]) +(PausedShadeControl|notification_canceled) *: ([^\r\n]*)$")
 HEADER = re.compile(r"--------- (?:beginning of|switch to) (main|events)")
-TRANSCRIPT = re.compile(r"\n?com\.zephyr\.remote\.PausedShadeAccessibilityControlTest:\.\n\nTime: [0-9]+(?:[.,][0-9]+)?\n\nOK \(1 test\)\n(?:\n)*INSTRUMENT_EXIT=0")
+TRANSCRIPT = re.compile(r"\n?com\.zephyr\.remote\.PausedShadeAccessibilityControlTest:\.\n\nTime: [0-9]+(?:[.,][0-9]+)?\n\nOK \(1 test\)\n\n\nINSTRUMENT_EXIT=0")
 RECEIPT = "PausedControl remote=%s:OK"
 BEGIN = re.compile(r"phase=BEGIN;uid=(0|[1-9][0-9]{0,9})")
 RET = re.compile(r"phase=ACTION_RETURN;handled=(true|false)")
@@ -92,7 +92,7 @@ def main():
     if len(exit_rows) != 1 or ins[-1:] != exit_rows:
         bad("INSTRUMENT_EXIT_FRAME")
     # Ordered, source-derived transcript of a clean single-test pretty `am instrument -w` run (AndroidX runner 1.6.2, JUnit 4.13.2):
-    # optional blank, class label with the success dot, blank, locale-formatted Time line, blank, OK summary, blanks, exit frame.
+    # optional blank, class label with the success dot, blank, locale-formatted Time line, blank, OK summary, exactly two blank rows (JUnit TextListener and AOSP Instrument each add one), exit frame.
     instrument_ok = ending_ok and TRANSCRIPT.fullmatch("\n".join(ins)) is not None
 
     def framed(rows, buf, tag):
