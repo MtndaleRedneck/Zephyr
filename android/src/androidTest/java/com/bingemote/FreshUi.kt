@@ -10,6 +10,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 object FreshUi {
     private fun root(): AccessibilityNodeInfo? {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        // The accessibility node cache can keep rows Compose has already removed; drop it before each read.
+        if (android.os.Build.VERSION.SDK_INT >= 34) ua.clearCache()
         repeat(10) { ua.rootInActiveWindow?.let { return it }; Thread.sleep(100) }
         return null
     }
