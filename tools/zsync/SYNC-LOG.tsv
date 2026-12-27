@@ -210,3 +210,4 @@
 2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	702a72ea9b	7fa7e8117b	da265f8	b5e2f52	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
 2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	c11504282b	ff7f0a27a7	3960dd9	6a83d76	Phone switches in both; Zephyr also pauses its own player.
 2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	69e28506b3	cc95ab2238	78d4d01	d7a69ee	Phone switches in both; Zephyr also pauses its own player.
+2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	7d37f4f168	9ef9a9b923	9a60035	cdf10fe	Phone switches in both; Zephyr also pauses its own player.
