@@ -47,4 +47,12 @@
   <PropertyGroup Condition="'$(CaptureHook)' == 'true'">
     <DefineConstants>$(DefineConstants);CI_CAPTURE_HOOK;PAIR_CODE_HOOK;WINDOW_SHOT_HOOK</DefineConstants>
   </PropertyGroup>
+  <!-- The .NET 11 SDK drops native DLLs that arrive as plain publish items from a single-file
+       publish (dotnet/sdk#56308). Keep VLC's beside the exe, as the .NET 10 SDK did. -->
+  <Target Name="KeepNativeVlcBesideExe" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" ExcludeFromSingleFile="true"
+          Condition="'%(Extension)' == '.dll' and $([System.String]::Copy('%(RelativePath)').StartsWith('libvlc'))" />
+    </ItemGroup>
+  </Target>
 </Project>
