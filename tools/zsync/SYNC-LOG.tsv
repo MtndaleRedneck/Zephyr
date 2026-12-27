@@ -205,3 +205,6 @@
 2026-12-27	android:com/bingemote/MediaControls.kt	pin	31b4df4629	9d81c0fece	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
 2026-12-27	android:com/bingemote/Store.kt	pin	91253682a1	aad8cf4779	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
 2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	702a72ea9b	5ac2037941	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
+2026-12-27	android:com/bingemote/SettingsScreen.kt	pin	9bd0870499	765fc24ebb	da265f8	b5e2f52	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
+2026-12-27	android:com/bingemote/Store.kt	pin	906110ece6	58be329234	da265f8	b5e2f52	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
+2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	702a72ea9b	7fa7e8117b	da265f8	b5e2f52	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
