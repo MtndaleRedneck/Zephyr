@@ -200,3 +200,8 @@
 2026-12-27	android:com/bingemote/MediaControls.kt	pin	3c43651ff7	a241c5c704	3764b18	8183806	Same post-stream accessor added to both; the existing app differences stay
 2026-12-27	android:com/bingemote/MediaControls.kt	pin	89d7a67b02	d21a180c10	06f0eaf	376ef0f	Same universal-media change applied to both; the existing app differences stay
 2026-12-27	pc:VlcRelay.cs	pin	dfab36c2a6	824fd01a75	06f0eaf	376ef0f	Same universal-media change applied to both; the existing app differences stay
+2026-12-27	android:com/bingemote/SettingsScreen.kt	pin	640acdef34	b01023b58a	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
+2026-12-27	android:com/bingemote/MainActivity.kt	pin	ad624b8d21	ab75707ffa	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
+2026-12-27	android:com/bingemote/MediaControls.kt	pin	31b4df4629	9d81c0fece	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
+2026-12-27	android:com/bingemote/Store.kt	pin	91253682a1	aad8cf4779	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
+2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	702a72ea9b	5ac2037941	26e9887	01b8438	Phone switches added to both; each app keeps its own differences (Zephyr source in the ring pause).
