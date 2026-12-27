@@ -102,6 +102,21 @@ class ZephyrClientTest {
         assertEquals("up_to_date", st.getString("update_check"))
     }
 
+    @Test fun `ring pauses a player reporting Playing and retries a swallowed press`() {
+        enqueue("{\"state\":\"Playing\"}"); enqueue("{\"ok\":true}")
+        com.bingemote.PhoneSwitches.pauseZephyr(fx.target("t")) { true }
+        assertEquals("/control/status", server.takeRequest().path)
+        assertEquals("/control/pause", server.takeRequest().path)
+        enqueue("{\"state\":\"Playing\"}"); enqueue("{\"ok\":true,\"woke\":true}")
+        try { com.bingemote.PhoneSwitches.pauseZephyr(fx.target("t")) { true }; throw AssertionError("expected throw") }
+        catch (e: ZephyrClient.ScreenWoke) { }
+        server.takeRequest(); server.takeRequest()
+        enqueue("{\"state\":\"Paused\"}")
+        com.bingemote.PhoneSwitches.pauseZephyr(fx.target("t")) { true }
+        assertEquals("/control/status", server.takeRequest().path)
+        assertEquals(5, server.requestCount)
+    }
+
     @Test fun `input routes hit their paths with payloads`() {
         // Non-integral values: org.json (Android-derived) serializes integral
         // doubles as longs (-2.0 -> -2), which once made a correct payload fail

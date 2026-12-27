@@ -249,6 +249,17 @@ object ZephyrClient {
     // ---- Control (protocol.md Control) ----
 
     fun pause(t: com.bingemote.Store.ZephyrTarget, expectedEpisode: String? = null) = post(t, "/control/pause", expectedEpisode = expectedEpisode)
+    /** A pause that nobody is watching: a dark PC screen swallows it, and that must not count as paused. */
+    fun pauseForRing(t: com.bingemote.Store.ZephyrTarget) {
+        val a = authReq(t, "/control/pause")
+        val req = a.builder.post("{}".toRequestBody("application/json".toMediaType())).build()
+        exec(Kind.NORMAL, a.id, req).use { resp ->
+            if (resp.code == 401) throw BadToken()
+            if (!resp.isSuccessful) throw java.io.IOException("Player returned ${resp.code}")
+            val reply = try { JSONObject(resp.body?.string().orEmpty()) } catch (_: Exception) { null }
+            if (reply?.optBoolean("woke", false) == true) throw ScreenWoke()
+        }
+    }
     fun resume(t: com.bingemote.Store.ZephyrTarget, expectedEpisode: String? = null) = post(t, "/control/resume", expectedEpisode = expectedEpisode)
     fun seek(t: com.bingemote.Store.ZephyrTarget, positionSec: Long, expectedEpisode: String? = null) =
         post(t, "/control/seek", JSONObject().put("position", positionSec), expectedEpisode)

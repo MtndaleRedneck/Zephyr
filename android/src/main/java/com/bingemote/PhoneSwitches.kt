@@ -20,7 +20,6 @@ internal object PhoneSwitches {
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val holders = mutableSetOf<String>()
     private var receiver: BroadcastReceiver? = null
-    private var ringing = false
 
     fun canReadPhone(context: Context): Boolean =
         context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
@@ -60,32 +59,33 @@ internal object PhoneSwitches {
         } else if (!wanted && current != null) {
             app.unregisterReceiver(current)
             receiver = null
-            ringing = false
         }
     }
 
     private fun onCallState(app: Context, state: String?) {
-        val now = state == TelephonyManager.EXTRA_STATE_RINGING
-        val started = now && !ringing
-        ringing = now
-        if (!started) return
+        if (state != TelephonyManager.EXTRA_STATE_RINGING) return
         Log.i("PhoneSwitches", "Phone is ringing, pausing")
         Thread {
-            // A movie that is changing can't be addressed yet, so try again while the phone rings.
-            for (attempt in 1..3) {
+            // A movie that is changing, or a PC screen that just woke, can't be paused yet, so try again while the phone rings.
+            for (attempt in 1..5) {
                 val done = runCatching { pauseOnce(Store(app)) }.getOrDefault(false)
                 if (done) break
-                Thread.sleep(700)
+                Thread.sleep(1000)
             }
         }.start()
+    }
+
+    /** The player reports "Playing". Throws when the PC only woke its screen, so the caller tries again. */
+    internal fun pauseZephyr(target: Store.ZephyrTarget, stillSelected: () -> Boolean) {
+        val state = com.zephyr.remote.ZephyrClient.controlStatus(target).optString("state")
+        if (state.equals("playing", ignoreCase = true) && stillSelected()) com.zephyr.remote.ZephyrClient.pauseForRing(target)
     }
 
     /** Sends an explicit pause (never a toggle), and only when something is playing. */
     internal fun pauseOnce(store: Store): Boolean {
         if (store.selectedSource == Source.ZEPHYR) {
             val target = store.zephyrTarget() ?: return true
-            val state = com.zephyr.remote.ZephyrClient.controlStatus(target).optString("state")
-            if (state == "playing" && store.selectedSource == Source.ZEPHYR && target.same(store.zephyrTarget())) com.zephyr.remote.ZephyrClient.pause(target)
+            pauseZephyr(target) { store.selectedSource == Source.ZEPHYR && target.same(store.zephyrTarget()) }
             return true
         }
         val generation = store.pairingGeneration
