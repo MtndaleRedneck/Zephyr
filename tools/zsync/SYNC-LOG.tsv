@@ -197,3 +197,4 @@
 2026-12-26	android:com/bingemote/MouseScreen.kt	pin	71a5bf828a	bf298ef139	c732de5	acf3f92	Two-finger gesture handling matches; Zephyr keeps its own source routing
 2026-12-26	android-test:com/bingemote/AutomaticOnlySetupTest.kt	pin	5a1b9d6ce3	207831e4cd	8bff48f	4ef53e9	BingeMote-only layout assertion fix for its stricter pair-editor visibility proof; Zephyr's fixture has no such check.
 2026-12-27	android-test:com/bingemote/FreshUi.kt	pin	20dbf11d36	0b907d1d81	8bff48f	9fedb66	Zephyr clears the accessibility cache for its subtitle-sheet drop test; BingeMote's tests do not hit that stale read.
+2026-12-27	android:com/bingemote/MediaControls.kt	pin	3c43651ff7	a241c5c704	3764b18	8183806	Same post-stream accessor added to both; the existing app differences stay
