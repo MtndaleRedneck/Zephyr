@@ -121,7 +121,9 @@ jobs:
       - run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - name: Build the headless wire host (real server classes, Linux)
         run: dotnet build windows/ZephyrPlayer.HeadlessHost/ZephyrPlayer.HeadlessHost.csproj -c Release
       - name: Start the wire host + seed its library
@@ -239,7 +241,9 @@ jobs:
         run: bash tools/zsync/publish-guard.sh pc
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - name: Publish the clean release exe (no CI hooks - the build that ships)
         run: dotnet publish windows/ZephyrVlcRemote/ZephyrVlcRemote.csproj -p:RestoreLockedMode=true -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o windows/ZephyrVlcRemote/release-out
       - name: Build the installer from the clean release build (pinned toolchain, hash-asserted)

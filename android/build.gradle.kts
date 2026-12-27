@@ -18,8 +18,8 @@ android {
         applicationId = "com.zephyr.remote"
         minSdk = 31
         targetSdk = 34
-        versionCode = 53
-        versionName = "1.17.0"
+        versionCode = 54
+        versionName = "1.18.0"
         testInstrumentationRunner = if (prototypeCase) "com.zephyr.remote.HostedShadeWriterOnlyRunner" else "androidx.test.runner.AndroidJUnitRunner"
     }
 

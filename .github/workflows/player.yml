@@ -22,7 +22,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - name: Regenerate the lock file (only when the commit message says [regen-lock])
         if: ${{ contains(github.event.head_commit.message, '[regen-lock]') }}
         run: dotnet restore windows/ZephyrPlayer/ZephyrPlayer.csproj -r win-x64 -p:PublishSingleFile=true -p:RestoreLockedMode=false --force-evaluate
