@@ -85,7 +85,7 @@ internal object PhoneSwitches {
         if (store.selectedSource == Source.ZEPHYR) {
             val target = store.zephyrTarget() ?: return true
             val state = com.zephyr.remote.ZephyrClient.controlStatus(target).optString("state")
-            if (state == "playing" && store.selectedSource == Source.ZEPHYR) com.zephyr.remote.ZephyrClient.pause(target)
+            if (state == "playing" && store.selectedSource == Source.ZEPHYR && target.same(store.zephyrTarget())) com.zephyr.remote.ZephyrClient.pause(target)
             return true
         }
         val generation = store.pairingGeneration
