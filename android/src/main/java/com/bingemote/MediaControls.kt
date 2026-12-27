@@ -153,6 +153,7 @@ class MediaControlsService : Service() {
     override fun onCreate() {
         super.onCreate()
         activeCtl = this
+        PhoneSwitches.hold(this, "controls")
         if (BuildConfig.DEBUG) { testServiceAlive = true; requestTestPoll = { refreshNow() }; requestObservedPoll = { observer -> scope.launch { pollOnce(observer) } }; observeHeldPoll = { observer -> activePollObserver = observer } }
         // A prior version's session is released when its process is replaced.
         // No new session is created here, so the row cannot supply a media token.
@@ -1687,6 +1688,7 @@ class MediaControlsService : Service() {
     }
 
     override fun onDestroy() {
+        PhoneSwitches.release(this, "controls")
         synchronized(this) {
             destroyed = true
             prototypeSoloReceipts.retire()
