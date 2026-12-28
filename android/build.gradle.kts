@@ -74,12 +74,12 @@ android {
 
 dependencies {
     // Test-scope only (never in the release graph): simulated Android framework for the separate robolectricDebugUnitTest task.
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     // Tink references these class-retained build-time annotations; not runtime code.
-    compileOnly("com.google.errorprone:error_prone_annotations:2.53.0")
+    compileOnly("com.google.errorprone:error_prone_annotations:2.54.0")
     // The minified release androidTest APK has the same Tink/test-only annotation
     // references on its own classpath; keep them compile-only there too.
-    androidTestCompileOnly("com.google.errorprone:error_prone_annotations:2.53.0")
+    androidTestCompileOnly("com.google.errorprone:error_prone_annotations:2.54.0")
     // androidx.test.runner needs androidx.tracing at runtime. Debug gets it through
     // consistent resolution with the app classpath; the release androidTest APK does not
     // (NoClassDefFoundError: androidx.tracing.Trace in AndroidJUnitRunner.onCreate, run
@@ -105,7 +105,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.security:security-crypto:1.1.0")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     // Screenshot-rig only: drives the continuous hold-then-slide seek gesture as one touch.
     androidTestImplementation("junit:junit:4.13.2")
