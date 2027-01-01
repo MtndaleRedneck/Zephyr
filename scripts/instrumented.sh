@@ -37,6 +37,7 @@ CLASSES="
 com.bingemote.ZephyrAutoPairTest
 com.bingemote.TopBarParityTest
 com.bingemote.HeaderGeometryTest
+com.bingemote.ScrollNavigationTest
 com.bingemote.AutoSetupCheckTest
 com.bingemote.StoreMigrationTest
 com.bingemote.LegacyRepairAfterMigrationTest
