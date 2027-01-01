@@ -141,9 +141,6 @@ class RemoteState(
         if (BuildConfig.DEBUG) status = VlcStatus("playing", "Demo", 1500, 6624, 128, false, emptyList())
     }
 
-    /** Screenshot-rig only: seeds the PC-update note for the review captures. Never set outside the rig. */
-    fun debugSeedPcUpdateNote(version: String?) { if (BuildConfig.DEBUG) pcUpdateVersion = version }
-
     /** Screenshot-rig only: renders the REAL shipped "Player moved" notice branch (the same state the authenticated-poll gate publishes). */
     fun debugShowZephyrMoved(name: String) {
         if (BuildConfig.DEBUG) {

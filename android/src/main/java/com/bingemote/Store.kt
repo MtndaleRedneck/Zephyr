@@ -97,15 +97,6 @@ class Store internal constructor(
     fun setMoviesPathIfCurrent(v: String, gen: Long): Boolean =
         runIfPairingCurrent(gen) { moviesPath = v; true } ?: false
 
-    /** Conditional moviesPath write: lands ONLY while the pairing is still the one [ep]
-     *  was captured from (same endpoint identity), atomically under the pairing write
-     *  section - a re-pair or forget in between skips the write whole, so an old PC's
-     *  folder value never lands under a new pairing. Returns true when the write landed. */
-    fun setMoviesPathIfSnapshot(v: String, ep: HelperEndpoint): Boolean = pairingSection {
-        val cur = helperVlcSnapshot().endpoint
-        if (cur.host == ep.host && cur.port == ep.port && cur.token == ep.token) { moviesPath = v; true } else false
-    }
-
     var skipMainSec: Int
         // A stored value that is no longer offered falls back to the default.
         get() = prefs.getInt("skipMainSec", 10).takeIf { it in MAIN_SKIP_OPTIONS } ?: 10

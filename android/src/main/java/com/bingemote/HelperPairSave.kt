@@ -59,7 +59,4 @@ internal object HelperPairSave {
             if (ok) Outcome.FAILED_PRIOR_KEPT else Outcome.FAILED_RESTORE_UNCERTAIN
         }
     }
-
-    const val PRIOR_KEPT_MESSAGE = "The PC accepted this phone, but this phone couldn't save the pairing (secure storage problem). Your earlier pairing on this phone is unchanged. The PC may now list this phone: remove it in Zephyr VLC Remote, then pair again."
-    const val UNCERTAIN_MESSAGE = "The PC accepted this phone, but this phone couldn't save the pairing (secure storage problem), and the earlier pairing may not have been fully restored. Pair again from Settings."
 }
