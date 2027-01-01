@@ -119,6 +119,8 @@ dependencies {
 // a JVM (cause undiagnosed). The plain task excludes the package; `check` runs both, and evidence must report both counts separately.
 tasks.withType<Test>().configureEach { maxHeapSize = "1000m" }
 afterEvaluate {
+    // A release-type test build (-PsignedUpgradeTest) has no debug unit test task to attach to.
+    if (providers.gradleProperty("signedUpgradeTest").isPresent) return@afterEvaluate
     val plain = tasks.named<Test>("testDebugUnitTest")
     // every ordinary Test task (debug and release variants) excludes the simulated package; only robolectricDebugUnitTest includes it
     tasks.withType<Test>().matching { it.name != "robolectricDebugUnitTest" }.configureEach { filter.excludeTestsMatching("com.bingemote.robo.*") }

@@ -14,6 +14,7 @@ CLASSES = (
     b"com.bingemote.ZephyrAutoPairTest",
     b"com.bingemote.TopBarParityTest",
     b"com.bingemote.HeaderGeometryTest",
+    b"com.bingemote.ScrollNavigationTest",
     b"com.bingemote.AutoSetupCheckTest",
     b"com.bingemote.StoreMigrationTest",
     b"com.bingemote.LegacyRepairAfterMigrationTest",
