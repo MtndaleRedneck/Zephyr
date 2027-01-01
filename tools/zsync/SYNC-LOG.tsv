@@ -211,3 +211,7 @@
 2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	c11504282b	ff7f0a27a7	a98a6b8	34786a1	Phone switches in both; Zephyr also pauses its own player.
 2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	69e28506b3	cc95ab2238	f52f2ca	87d1d93	Phone switches in both; Zephyr also pauses its own player.
 2026-12-27	android:com/bingemote/PhoneSwitches.kt	pin	7d37f4f168	9ef9a9b923	48d751c	d398210	Phone switches in both; Zephyr also pauses its own player.
+2027-01-01	android:com/bingemote/SettingsScreen.kt	pin	d992460a6b	9a773c296b	d7feff5	378b7a4	Removed unused code on both sides; existing app differences unchanged.
+2027-01-01	android:com/bingemote/RemoteState.kt	pin	4878082a05	36ecad5eac	d7feff5	378b7a4	Removed unused code on both sides; existing app differences unchanged.
+2027-01-01	android:com/bingemote/Vlc.kt	pin	6d15f1f595	890ce74e48	d7feff5	378b7a4	Removed unused code on both sides; existing app differences unchanged.
+2027-01-01	android:com/bingemote/Store.kt	pin	906110ece6	89f51e0519	d7feff5	378b7a4	Removed unused code on both sides; existing app differences unchanged.
