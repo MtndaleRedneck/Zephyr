@@ -22,7 +22,7 @@
 -keepnames class kotlin.Lazy
 -keepnames class kotlin.jvm.functions.Function0
 -keepnames class kotlin.jvm.internal.Intrinsics
--keepnames class kotlin.jvm.internal.Lambda
+-keep class kotlin.jvm.internal.Lambda { *; }
 
 # Minified-release instrumentation boundary: the androidTest APK's classes
 # reference these app classes by original name (the test R8 does not rewrite
